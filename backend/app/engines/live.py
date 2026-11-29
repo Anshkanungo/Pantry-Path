@@ -12,6 +12,7 @@ model (stronger_model.py: the pipeline's own LLM client from .env) instead of th
 champion's A2. Everything else is the same.
 """
 
+import json
 import logging
 import re
 import string
@@ -28,6 +29,20 @@ from app.vocab import DIET_RANK
 log = logging.getLogger(__name__)
 PLAN_PROMPT = Path(__file__).resolve().parents[3] / "ml" / "prompts" / "plan_dish.txt"
 ZIP_CONFLICT = "the chat gives ZIP"   # how A1 words a ZIP conflict (parse_request.py)
+
+
+def load_plan_prompt(path: Path) -> tuple[string.Template, str]:
+    """The plan prompt and its version, from its first line ('prompt_version: ...', as
+    the other prompts in ml/prompts). Missing or without that line: PlanError, so the
+    chat falls back to the confirm card."""
+    from app.plans import PlanError
+
+    if not path.is_file():   # the prompt ships with ml/ (its own PR)
+        raise PlanError(f"no plan prompt at {path}")
+    first, _, body = path.read_text().partition("\n")
+    if not first.startswith("prompt_version:"):
+        raise PlanError(f"{path} must start with 'prompt_version: ...'")
+    return string.Template(body), first.split(":", 1)[1].strip()
 
 
 def no_stores_message(zip_code: str, radius_miles: float, providers: list[str]) -> str:
@@ -121,12 +136,22 @@ class LiveEngine:
         setting = self.models.setting
         return {"mode": self.mode, "candidate": setting.get("candidate"),
                 "quantization": setting.get("quantization"),
-                "model": setting.get("models"), "prompt_versions": self.models.versions,
+                "model": setting.get("models"),
+                "prompt_versions": {**self.models.versions, "plan": self._plan_version()},
                 "a3_available": self.models.a3_available,
                 "stores": [p.name for p in self.providers or []],
                 "store_problem": self.store_problem,
                 "stronger_model": self.stronger.view(),
                 "stronger_problem": self.stronger.reason}
+
+    def _plan_version(self) -> str | None:
+        """The plan prompt's version (ml/prompts/plan_dish.txt), None without it."""
+        from app.plans import PlanError
+
+        try:
+            return load_plan_prompt(PLAN_PROMPT)[1]
+        except PlanError:
+            return None
 
     def parse(self, messages: list[dict[str, str]]) -> ParseOutcome:
         parsed = self.models.parse(messages)
@@ -168,7 +193,7 @@ class LiveEngine:
     def plan(self, query: str, avoid: list[str], diet: str) -> Any:
         """A template, else the catalog, else one call to the champion's model with the
         plan prompt (ml/prompts/plan_dish.txt; replies cached like A2's)."""
-        from app.plans import PLAN_SCHEMA, PlanError, build_plan
+        from app.plans import MAX_DISH, PLAN_SCHEMA, PlanError, build_plan
         from pantrypath_pipeline.errors import LLMError
         from pantrypath_pipeline.request import catalog_lookup
 
@@ -184,11 +209,13 @@ class LiveEngine:
                     [i.model_dump(mode="json") for i in profile.ingredients])
 
         def model(text: str) -> dict[str, Any]:
-            if not PLAN_PROMPT.is_file():   # the prompt ships with ml/ (its own PR)
-                raise PlanError(f"no plan prompt at {PLAN_PROMPT}")
-            prompt = string.Template(PLAN_PROMPT.read_text()).safe_substitute(dish=text)
+            template, _ = load_plan_prompt(PLAN_PROMPT)
+            # a name only: one line, capped, JSON-quoted (it can't end the line or the
+            # prompt); accents stay letters ("pão de queijo", not "p\u00e3o")
+            name = re.sub(r"\s+", " ", text).strip()[:MAX_DISH]
+            prompt = template.safe_substitute(dish=json.dumps(name, ensure_ascii=False))
             reply = self.models.a2_client.complete_json(prompt, PLAN_SCHEMA,
-                                                        purpose=f"plan_dish:{text}")
+                                                        purpose=f"plan_dish:{name}")
             return reply.data
 
         try:
