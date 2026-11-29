@@ -21,13 +21,32 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.screen import Screen
 from pantrypath_core.schema import Category
 
 CONFIG = Path(__file__).resolve().parents[1] / "config"
 MAX_STEPS, MAX_OPTIONS = 6, 8
+MAX_DISH = 80   # a dish name, in the prompt and from the model's reply
+STRAY_MARKS = ":;,.-*_•·'\" "   # stripped from the ends of an option's name
+CUISINES = ("american", "european", "latin_american", "east_se_asian", "south_asian",
+            "middle_eastern_african")
+# A cuisine the model names outside the list, mapped to one the search accepts
+CUISINE_WORDS = {
+    "south_asian": ("south asian", "indian", "pakistani", "bangladeshi", "sri lankan",
+                    "nepali", "gujarati", "punjabi", "bengali"),
+    "east_se_asian": ("east asian", "southeast asian", "chinese", "japanese", "korean", "thai",
+                      "vietnamese", "filipino", "indonesian", "malaysian", "asian"),
+    "latin_american": ("latin american", "south american", "central american", "mexican",
+                       "brazilian", "peruvian", "cuban", "colombian", "argentinian",
+                       "caribbean", "latin"),
+    "european": ("italian", "french", "spanish", "greek", "german", "british", "irish",
+                 "polish", "portuguese", "mediterranean", "european"),
+    "middle_eastern_african": ("lebanese", "turkish", "persian", "iranian", "moroccan",
+                               "ethiopian", "egyptian", "israeli", "nigerian", "african",
+                               "middle eastern"),
+}
 CATEGORIES = {c.value for c in Category}
 # Steps for catalog dishes, in order: (id, label, catalog categories)
 GROUPS = [
@@ -77,6 +96,90 @@ class DishPlan(BaseModel):
 
 class PlanError(ValueError):
     """A model reply that can't be turned into a plan."""
+
+
+def cuisine_of(value: str) -> str:
+    """One of CUISINES: as given, or by a cuisine word ("Indian" -> south_asian), else
+    american (the search's DishInfo accepts only these)."""
+    key = re.sub(r"[\s_-]+", " ", value.strip().lower())
+    if key.replace(" ", "_") in CUISINES:
+        return key.replace(" ", "_")
+    # longest words first: "south asian" before "asian"
+    words = sorted(((w, c) for c, ws in CUISINE_WORDS.items() for w in ws),
+                   key=lambda wc: -len(wc[0]))
+    return next((c for w, c in words if re.search(rf"\b{w}\b", key)), "american")
+
+
+def _valid(model: type[BaseModel], items: Any) -> list[Any]:
+    """The items that are valid as model; the rest are skipped one by one (a bad option
+    or step doesn't cost the whole plan). Not a list: none."""
+    out = []
+    for item in items if isinstance(items, list) else []:
+        try:
+            out.append(model.model_validate(item))
+        except ValidationError:
+            continue
+    return out
+
+
+class ReplyOption(BaseModel):
+    name: str
+    category: str = "other"
+    usual: bool = False
+
+    @field_validator("category", mode="before")
+    @classmethod
+    def _category(cls, value: Any) -> Any:
+        return value if isinstance(value, str) else "other"
+
+    @field_validator("usual", mode="before")
+    @classmethod
+    def _usual(cls, value: Any) -> Any:
+        return value if isinstance(value, bool) else False
+
+
+class ReplyStep(BaseModel):
+    label: str
+    options: list[ReplyOption] = Field(min_length=1)
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _good_options(cls, value: Any) -> Any:
+        return _valid(ReplyOption, value)
+
+
+class PlanReply(BaseModel):
+    """The model's plan, checked before use. Empty or odd fields get defaults (no dish:
+    the query; no cuisine: american; no category: other; no usual: false), a bad option or
+    step is skipped, and a reply with no usable step is a PlanError (the confirm card),
+    never an error in the chat."""
+
+    dish: str = ""
+    cuisine: str = "american"
+    steps: list[ReplyStep] = Field(min_length=1)
+
+    @field_validator("dish", mode="before")
+    @classmethod
+    def _cap_dish(cls, value: Any) -> str:
+        return re.sub(r"\s+", " ", value).strip()[:MAX_DISH] if isinstance(value, str) else ""
+
+    @field_validator("cuisine", mode="before")
+    @classmethod
+    def _known_cuisine(cls, value: Any) -> str:
+        return cuisine_of(value) if isinstance(value, str) else "american"
+
+    @field_validator("steps", mode="before")
+    @classmethod
+    def _good_steps(cls, value: Any) -> Any:
+        return _valid(ReplyStep, value) if isinstance(value, list) else value
+
+
+def parse_reply(reply: Any) -> PlanReply:
+    try:
+        return PlanReply.model_validate(reply)
+    except ValidationError as exc:
+        raise PlanError(f"the plan reply has the wrong shape: {exc.errors()[0]['msg']}") \
+            from exc
 
 
 @cache
@@ -163,8 +266,10 @@ def plan_from_steps(dish: str, cuisine: str, source: Literal["template", "model"
         label = str(raw.get("label") or "").strip()[:40]
         options = []
         for o in raw.get("options") or []:
-            name = _key(str(o.get("name") or ""))[:60]
-            if not name:
+            # stray marks off the ends (": garlic", "*kimchi*"); keeps accents, brackets and
+            # percent ("pâté", "(dried) chiles", "milk 2%"); ":" alone is no grocery item
+            name = _key(str(o.get("name") or "")).strip(STRAY_MARKS)[:60]
+            if not re.search(r"[^\W\d_]{2}", name):
                 continue
             category = o.get("category") if o.get("category") in CATEGORIES else "other"
             options.append(Option(name=name, category=category, usual=bool(o.get("usual"))))
@@ -193,9 +298,7 @@ PLAN_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
         "dish": {"type": "string"},
-        "cuisine": {"type": "string", "enum": ["american", "european", "latin_american",
-                                               "east_se_asian", "south_asian",
-                                               "middle_eastern_african"]},
+        "cuisine": {"type": "string", "enum": list(CUISINES)},
         "steps": {
             "type": "array", "minItems": 1, "maxItems": MAX_STEPS,
             "items": {
@@ -238,9 +341,9 @@ def build_plan(query: str, avoid: list[str], diet: str, screen: Screen, *,
         return plan_from_ingredients(name, cuisine, ingredients, avoid, diet, screen)
     if model is None:
         raise PlanError(f"no plan for {query!r}")
-    reply = model(query)
-    return plan_from_steps(_key(reply.get("dish") or query), reply.get("cuisine") or "american",
-                           "model", reply.get("steps") or [], avoid, diet, screen)
+    reply = parse_reply(model(query))
+    return plan_from_steps(_key(reply.dish or query)[:MAX_DISH], reply.cuisine, "model",
+                           [s.model_dump() for s in reply.steps], avoid, diet, screen)
 
 
 def known_foods() -> set[str]:

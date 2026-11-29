@@ -99,3 +99,89 @@ def test_a_model_reply_with_nothing_usable_is_an_error():
                         [{"label": "Meat", "options": [{"name": "lamb chops", "category": "meat",
                                                         "usual": True}]}],
                         [], "vegan", SCREEN)
+
+
+# ------------------------------------------------------------ the model's reply (review of #16)
+
+from app.plans import MAX_DISH, build_plan  # noqa: E402
+
+GOOD_STEP = {"label": "Dal", "options": [{"name": "toor dal", "category": "legume",
+                                          "usual": True}]}
+
+
+def model_plan(reply):
+    return build_plan("dal dhokli", [], "none", SCREEN, catalog=lambda q: None,
+                      model=lambda q: reply)
+
+
+@pytest.mark.parametrize("reply", [
+    {"dish": "dal", "cuisine": "south_asian",
+     "steps": [{"label": "Base", "options": ["rice", "quinoa"]}]},          # options as words
+    {"dish": "dal", "cuisine": "south_asian", "steps": "rice, beans"},      # steps as text
+    {"dish": "dal", "cuisine": "south_asian"},                              # no steps
+    ["not", "an", "object"],
+])
+def test_a_reply_of_the_wrong_shape_is_a_plan_error(reply):
+    with pytest.raises(PlanError):
+        model_plan(reply)
+
+
+@pytest.mark.parametrize(("cuisine", "expected"), [
+    ("south_asian", "south_asian"), ("Indian", "south_asian"), ("thai", "east_se_asian"),
+    ("mexican", "latin_american"), ("italian", "european"), ("lebanese", "middle_eastern_african"),
+    ("martian", "american"), ("middle_eastern", "middle_eastern_african"),
+    ("sri_lankan", "south_asian"), ("South Asian fusion", "south_asian"),
+    ("South American", "latin_american"), ("Central American", "latin_american"),
+])
+def test_an_unknown_cuisine_is_mapped_to_one_the_search_accepts(cuisine, expected):
+    plan = model_plan({"dish": "dal", "cuisine": cuisine, "steps": [GOOD_STEP]})
+    assert plan.cuisine == expected
+
+
+def test_the_replys_dish_name_is_capped():
+    plan = model_plan({"dish": "x" * 500, "cuisine": "south_asian", "steps": [GOOD_STEP]})
+    assert len(plan.dish) <= MAX_DISH
+
+
+def test_options_without_a_real_name_are_dropped():
+    plan = model_plan({"dish": "bibimbap", "cuisine": "korean", "steps": [
+        {"label": "Vegetables", "options": [
+            {"name": ":", "category": "produce", "usual": False},
+            {"name": "-", "category": "produce", "usual": False},
+            {"name": ": garlic", "category": "produce", "usual": False},
+            {"name": "spinach", "category": "produce", "usual": True}]}]})
+    assert [o.name for o in plan.steps[0].options] == ["spinach", "garlic"]
+
+
+def test_names_keep_accents_brackets_and_percent_and_lose_stray_marks():
+    names = ["pâté", "café", "açaí", "(dried) chiles", "milk 2%", ": garlic", "*kimchi*"]
+    plan = model_plan({"dish": "dal", "cuisine": "south_asian", "steps": [
+        {"label": "Things", "options": [{"name": n, "category": "other"} for n in names]}]})
+    assert sorted(o.name for o in plan.steps[0].options) == sorted(
+        ["pâté", "café", "açaí", "(dried) chiles", "milk 2%", "garlic", "kimchi"])
+
+
+def test_empty_or_odd_fields_get_defaults_and_bad_parts_are_skipped():
+    plan = model_plan({"dish": None, "cuisine": None, "steps": [
+        "not a step",
+        {"label": "Dal", "options": [
+            {"name": "toor dal", "category": None, "usual": None},
+            "not an option",
+            {"name": None, "category": "legume"},
+            {"name": "moong dal", "category": "legume", "usual": True}]}]})
+    assert plan.dish == "dal dhokli" and plan.cuisine == "american"      # the query; default
+    step = plan.steps[0]
+    assert [o.name for o in step.options] == ["moong dal", "toor dal"]
+    toor = next(o for o in step.options if o.name == "toor dal")
+    assert toor.category == "other" and toor.usual is False
+
+
+def test_a_dish_that_isnt_text_falls_back_to_the_query():
+    plan = model_plan({"dish": 5, "cuisine": "south_asian", "steps": [GOOD_STEP]})
+    assert plan.dish == "dal dhokli"
+
+
+def test_the_schemas_cuisines_are_the_same_list():
+    from app.plans import CUISINES, PLAN_SCHEMA
+
+    assert PLAN_SCHEMA["properties"]["cuisine"]["enum"] == list(CUISINES)
