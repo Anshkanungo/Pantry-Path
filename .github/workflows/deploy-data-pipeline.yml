@@ -16,6 +16,10 @@ name: Deploy data pipeline
 # Only merges should reach main: protect the branch so it requires a pull request.
 
 on:
+  # Shows the "Run workflow" button, so a branch with its own version of this workflow
+  # can be run by hand (GitHub runs the chosen branch's file). Run on main, it does
+  # nothing: main deploys on merges.
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -43,7 +47,7 @@ jobs:
 
   deploy:
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     # gcp-deploy.sh waits up to 60 min for DAG runs, then builds and restarts Airflow
