@@ -1,6 +1,6 @@
-# CI's way into staging: GitHub's login and its account, plus the state bucket of
-# ../../envs/staging/. Applied by hand, rarely; nothing in CI changes it, and destroying
-# the environment leaves it alone (../../modules/github-ci/main.tf).
+# What outlives ../../envs/staging/: CI's way in (GitHub's login and its account),
+# the environment's Terraform state and its DVC bucket. Applied by hand, rarely; nothing
+# in CI changes it, and destroying the environment leaves it alone.
 
 terraform {
   required_version = ">= 1.9"
@@ -29,6 +29,27 @@ module "github_ci" {
   github_environment = "staging"
   github_ref         = null # any branch: test a PR before merging
   state_bucket       = "pantrypath-staging-27e5-tfstate"
+}
+
+# The pipeline's DVC remote: the "staging" remote in .dvc/config. Its VM's access to it
+# is in ../../envs/staging/ (modules/dvc-access).
+module "dvc_bucket" {
+  source       = "../../modules/dvc-bucket"
+  name         = "pantrypath-staging-27e5-dvc"
+  location     = "us-east1"
+  environments = ["staging"]
+  depends_on   = [module.github_ci] # the Storage API
+}
+
+# The bucket was made by ../../envs/staging/ at first (2026-11-30); this takes it over
+# (that root's moved.tf lets go of it). A no-op once it's in this state.
+import {
+  to = module.dvc_bucket.google_storage_bucket.dvc
+  id = "pantrypath-staging-27e5-dvc"
+}
+
+output "dvc_remotes" {
+  value = module.dvc_bucket.remotes
 }
 
 # .github/actions/gcp-login/action.yml has these two values for "staging"

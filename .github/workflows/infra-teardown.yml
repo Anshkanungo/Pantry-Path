@@ -5,11 +5,11 @@ name: Tear down environment
 #   - stop:    stops the Airflow VM, nearly all the cost (its disks, about $6 a month,
 #              are what's left). Everything stays, so the next deploy starts it and
 #              picks up where it left off.
-#   - destroy: `terraform destroy` of infra/envs/<environment>/: everything, including
-#              Airflow's database and the DVC bucket's data versions. The next deploy
-#              starts from scratch. GCS soft delete keeps the bucket's objects for 7 days
-#              and the disk's daily snapshots outlive it, if something must come back.
-# CI's login and the Terraform state bucket (infra/bootstrap/) are never touched.
+#   - destroy: `terraform destroy` of infra/envs/<environment>/: everything there,
+#              including Airflow's database (the disk's daily snapshots outlive it, 7
+#              days). The next deploy starts Airflow from scratch.
+# What's in infra/bootstrap/ is never touched: CI's login, the Terraform state and the
+# DVC bucket with its data versions.
 #
 #   gh workflow run infra-teardown.yml -f environment=staging -f action=stop -f confirm=staging
 

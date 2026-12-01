@@ -1,6 +1,6 @@
-# CI's way into production: GitHub's login and its account, plus the state bucket of
-# ../../envs/production/. Applied by hand, rarely; nothing in CI changes it, and destroying
-# the environment leaves it alone (../../modules/github-ci/main.tf).
+# What outlives ../../envs/production/: CI's way in (GitHub's login and its account),
+# the environment's Terraform state and its DVC bucket. Applied by hand, rarely; nothing
+# in CI changes it, and destroying the environment leaves it alone.
 
 terraform {
   required_version = ">= 1.9"
@@ -29,6 +29,27 @@ module "github_ci" {
   github_environment = "production"
   github_ref         = "refs/heads/main" # production deploys main only
   state_bucket       = null              # its state bucket predates this and was made by hand
+}
+
+# The pipeline's DVC remote: the "production" remote in .dvc/config. Its VM's access to it
+# is in ../../envs/production/ (modules/dvc-access).
+module "dvc_bucket" {
+  source       = "../../modules/dvc-bucket"
+  name         = "arched-catwalk-516022-d2-dvc"
+  location     = "us-east1"
+  environments = ["production"]
+  depends_on   = [module.github_ci] # the Storage API
+}
+
+# The bucket was made by ../../envs/production/ at first (2026-11-30); this takes it over
+# (that root's moved.tf lets go of it). A no-op once it's in this state.
+import {
+  to = module.dvc_bucket.google_storage_bucket.dvc
+  id = "arched-catwalk-516022-d2-dvc"
+}
+
+output "dvc_remotes" {
+  value = module.dvc_bucket.remotes
 }
 
 # .github/actions/gcp-login/action.yml has these two values for "production"

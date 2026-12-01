@@ -55,18 +55,20 @@ module "airflow_vm" {
   depends_on    = [module.project_services]
 }
 
-# The pipeline's DVC remote: the "production" remote in .dvc/config. Staging has its own
-# bucket in its own project (../staging/).
-module "dvc_bucket" {
-  source       = "../../modules/dvc-bucket"
-  name         = "${var.project_id}-dvc"
-  location     = var.region
-  environments = ["production"]
+# The pipeline's DVC remote: the "production" remote in .dvc/config. The bucket itself is
+# in ../../bootstrap/production/, so a destroy leaves it; this is the VM's access to it.
+# Staging has its own bucket in its own project.
+locals {
+  dvc_bucket = "${var.project_id}-dvc"
+}
+
+module "dvc_access" {
+  source = "../../modules/dvc-access"
+  bucket = local.dvc_bucket
   readers = {
     airflow_vm = module.airflow_vm.service_account_member
   }
   prefix_writers = {
     airflow_vm_production = { member = module.airflow_vm.service_account_member, prefix = "production" }
   }
-  depends_on = [module.project_services]
 }

@@ -20,6 +20,6 @@ output "airflow_vm" {
   }
 }
 
-output "dvc_remotes" {
-  value = module.dvc_bucket.remotes
+output "dvc_remote" {
+  value = "gs://${local.dvc_bucket}/production/dvcstore"
 }
