@@ -23,11 +23,3 @@ output "airflow_vm" {
 output "dvc_remotes" {
   value = module.dvc_bucket.remotes
 }
-
-# Set these as GitHub repository variables (Settings -> Secrets and variables -> Actions)
-output "github_actions" {
-  value = {
-    GCP_WORKLOAD_IDENTITY_PROVIDER = module.github_deploy.workload_identity_provider
-    GCP_DEPLOY_SERVICE_ACCOUNT     = module.github_deploy.service_account_email
-  }
-}

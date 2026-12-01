@@ -1,0 +1,91 @@
+name: Tear down environment
+
+# Saves costs by taking an environment down, by hand only. Deploy data pipeline
+# (deploy-data-pipeline.yml) brings it back.
+#   - suspend: removes the Airflow VM only, nearly all the cost. Its data disk (Airflow's
+#              database and history), the DVC bucket and the secrets stay, so the next
+#              deploy picks up where it left off.
+#   - destroy: `terraform destroy` of infra/envs/<environment>/: everything, including
+#              Airflow's database and the DVC bucket's data versions. The next deploy
+#              starts from scratch. GCS soft delete keeps the bucket's objects for 7 days
+#              and the disk's daily snapshots outlive it, if something must come back.
+# CI's login and the Terraform state bucket (infra/bootstrap/) are never touched.
+#
+#   gh workflow run infra-teardown.yml -f environment=staging -f action=suspend -f confirm=staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+      action:
+        type: choice
+        options:
+          - suspend
+          - destroy
+        default: suspend
+      confirm:
+        description: Type the environment's name to confirm
+        type: string
+        required: true
+
+# Shared with deploy-data-pipeline.yml: never at the same time as a deploy
+concurrency:
+  group: pantrypath-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write   # workload identity federation
+
+jobs:
+  teardown:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: infra/envs/${{ inputs.environment }}
+    steps:
+      - name: Check the confirmation
+        working-directory: .
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [[ "$CONFIRM" != "$ENVIRONMENT" ]]; then
+            echo "::error::Type '$ENVIRONMENT' in confirm to tear it down"
+            exit 1
+          fi
+
+      # GCP refuses production logins from other branches anyway; this says why up front
+      - name: Production only from main
+        if: inputs.environment == 'production' && github.ref != 'refs/heads/main'
+        working-directory: .
+        run: |
+          echo "::error::Production runs only from main (this run is on $GITHUB_REF_NAME)"
+          exit 1
+
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/gcp-login
+        with:
+          environment: ${{ inputs.environment }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.15.0"
+
+      - run: terraform init -input=false
+
+      - name: Suspend
+        if: inputs.action == 'suspend'
+        run: terraform apply -input=false -auto-approve -var suspended=true
+
+      - name: Destroy
+        if: inputs.action == 'destroy'
+        run: terraform destroy -input=false -auto-approve

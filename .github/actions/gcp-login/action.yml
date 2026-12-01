@@ -1,0 +1,44 @@
+name: Log in to an environment's GCP project
+description: >
+  Workload identity federation as the environment's pp-github-ci account
+  (infra/modules/github-ci), then gcloud. The job must run in the GitHub environment
+  of the same name and have `id-token: write`: GCP refuses anything else.
+
+inputs:
+  environment:
+    description: production or staging
+    required: true
+
+outputs:
+  project:
+    description: The environment's GCP project ID
+    value: ${{ steps.env.outputs.project }}
+
+runs:
+  using: composite
+  steps:
+    # From `terraform output github_actions` in infra/bootstrap/<environment>/. Not
+    # secret: GCP only honours them for this repository's jobs in that environment.
+    - id: env
+      shell: bash
+      env:
+        ENVIRONMENT: ${{ inputs.environment }}
+      run: |
+        case "$ENVIRONMENT" in
+          production) project=arched-catwalk-516022-d2 number=916247359437 ;;
+          staging)    project=pantrypath-staging-27e5  number=297722960534 ;;
+          *) echo "::error::unknown environment '$ENVIRONMENT'"; exit 1 ;;
+        esac
+        {
+          echo "project=$project"
+          echo "provider=projects/$number/locations/global/workloadIdentityPools/github-ci/providers/github-actions"
+          echo "account=pp-github-ci@$project.iam.gserviceaccount.com"
+        } >> "$GITHUB_OUTPUT"
+
+    - uses: google-github-actions/auth@v2
+      with:
+        project_id: ${{ steps.env.outputs.project }}
+        workload_identity_provider: ${{ steps.env.outputs.provider }}
+        service_account: ${{ steps.env.outputs.account }}
+
+    - uses: google-github-actions/setup-gcloud@v2

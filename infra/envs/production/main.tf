@@ -70,14 +70,3 @@ module "dvc_bucket" {
   }
   depends_on = [module.project_services]
 }
-
-# .github/workflows/deploy-data-pipeline.yml logs in through this
-module "github_deploy" {
-  source                  = "../../modules/github-deploy"
-  project_id              = var.project_id
-  github_repository       = var.github_repository
-  vm_instance_name        = module.airflow_vm.instance_name
-  vm_zone                 = module.airflow_vm.zone
-  vm_service_account_name = module.airflow_vm.service_account_name
-  depends_on              = [module.project_services]
-}
