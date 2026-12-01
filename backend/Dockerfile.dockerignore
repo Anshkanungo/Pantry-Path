@@ -1,0 +1,19 @@
+# Used by BuildKit for `docker build -f backend/Dockerfile .` (context: the repo root).
+# Only what the image copies is let in.
+*
+!shared/pantrypath_core/
+!shared/pyproject.toml
+!backend/
+!ml/configs/
+!frontend/
+
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.DS_Store
+**/node_modules
+frontend/dist
+backend/tests
+backend/data
+backend/.env
