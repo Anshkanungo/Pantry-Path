@@ -41,7 +41,7 @@ The VM knows its environment from the `pantrypath-env` instance metadata, which
 All by hand, from GitHub Actions (Run workflow) or `gh`:
 
 ```bash
-# Test, terraform apply, deploy: brings a suspended or destroyed environment back
+# terraform apply, then deploy: brings a suspended or destroyed environment back
 gh workflow run deploy-data-pipeline.yml --ref my-branch -f environment=staging
 gh workflow run deploy-data-pipeline.yml --ref main -f environment=production
 

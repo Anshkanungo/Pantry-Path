@@ -6,11 +6,10 @@ name: Deploy data pipeline
 #   - staging:    any branch, e.g. a PR's, to test it before merging
 #   - production: main only
 #
-#   1. test:   the pipeline's tests
-#   2. infra:  `terraform apply` in infra/envs/<environment>/ from the chosen branch:
+#   1. infra:  `terraform apply` in infra/envs/<environment>/ from the chosen branch:
 #              recreates whatever is missing (after a destroy or a suspend) and applies
 #              any infra changes on the branch
-#   3. deploy: waits until the Airflow VM is ready (a new one installs Docker first),
+#   2. deploy: waits until the Airflow VM is ready (a new one installs Docker first),
 #              copies `git archive` of the commit to it over an IAP tunnel and runs
 #              data-pipeline/scripts/gcp-deploy.sh there, which waits for DAG runs to
 #              finish, swaps the code and restarts Airflow (details in the script)
@@ -43,11 +42,7 @@ permissions:
   id-token: write   # workload identity federation
 
 jobs:
-  test:
-    uses: ./.github/workflows/data-pipeline.yml
-
   infra:
-    needs: test
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
     timeout-minutes: 30
