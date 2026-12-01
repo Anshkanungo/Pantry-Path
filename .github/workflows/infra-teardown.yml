@@ -1,15 +1,18 @@
 name: Tear down environment
 
 # Saves costs by taking an environment down, by hand only. Deploy data pipeline
-# (deploy-data-pipeline.yml) brings it back.
-#   - stop:    stops the Airflow VM, nearly all the cost (its disks, about $6 a month,
-#              are what's left). Everything stays, so the next deploy starts it and
-#              picks up where it left off.
-#   - destroy: `terraform destroy` of infra/envs/<environment>/: everything there,
+# (deploy-data-pipeline.yml) brings Airflow back, Deploy app (deploy-app.yml) the app.
+#   - stop:    stops the Airflow VM, nearly all the pipeline's cost (its disks, about $6 a
+#              month, are what's left), scales the app to zero and stops its database
+#              (its storage is still billed). Everything stays, so the next deploys pick
+#              up where they left off.
+#   - destroy: deletes the app's Cloud Run service and migrations job, stops its database,
+#              then `terraform destroy` of infra/envs/<environment>/: everything there,
 #              including Airflow's database (the disk's daily snapshots outlive it, 7
 #              days). The next deploy starts Airflow from scratch.
-# What's in infra/bootstrap/ is never touched: CI's login, the Terraform state and the
-# DVC bucket with its data versions.
+# What's in infra/bootstrap/ is never deleted: CI's login, the Terraform state, the DVC
+# bucket with its data versions, and the app's database (accounts, preferences, lists)
+# with its secrets.
 #
 #   gh workflow run infra-teardown.yml -f environment=staging -f action=stop -f confirm=staging
 
@@ -33,7 +36,7 @@ on:
         type: string
         required: true
 
-# Shared with deploy-data-pipeline.yml: never at the same time as a deploy
+# Shared with the deploy workflows: never at the same time as a deploy
 concurrency:
   group: pantrypath-${{ inputs.environment }}
   cancel-in-progress: false
@@ -41,6 +44,12 @@ concurrency:
 permissions:
   contents: read
   id-token: write   # workload identity federation
+
+env:
+  REGION: us-east1
+  APP_SERVICE: pantrypath-app       # backend/deploy/deploy.sh
+  MIGRATE_JOB: pantrypath-migrate
+  DB_INSTANCE: pantrypath-db        # infra/modules/app-database
 
 jobs:
   teardown:
@@ -72,7 +81,8 @@ jobs:
 
       - uses: actions/checkout@v7
 
-      - uses: ./.github/actions/gcp-login
+      - id: gcp
+        uses: ./.github/actions/gcp-login
         with:
           environment: ${{ inputs.environment }}
 
@@ -81,6 +91,42 @@ jobs:
           terraform_version: "~1.15.0"
 
       - run: terraform init -input=false
+
+      # The app's service and job aren't in Terraform's state (deploy.sh makes them), so
+      # they're scaled down or deleted here. Either may not exist yet.
+      - name: Scale the app to zero
+        if: inputs.action == 'stop'
+        env:
+          PROJECT: ${{ steps.gcp.outputs.project }}
+        run: |
+          if gcloud run services describe "$APP_SERVICE" --project "$PROJECT" --region "$REGION" >/dev/null 2>&1; then
+            gcloud run services update "$APP_SERVICE" --project "$PROJECT" --region "$REGION" \
+              --min-instances 0 --quiet
+          fi
+
+      - name: Delete the app
+        if: inputs.action == 'destroy'
+        env:
+          PROJECT: ${{ steps.gcp.outputs.project }}
+        run: |
+          if gcloud run services describe "$APP_SERVICE" --project "$PROJECT" --region "$REGION" >/dev/null 2>&1; then
+            gcloud run services delete "$APP_SERVICE" --project "$PROJECT" --region "$REGION" --quiet
+          fi
+          if gcloud run jobs describe "$MIGRATE_JOB" --project "$PROJECT" --region "$REGION" >/dev/null 2>&1; then
+            gcloud run jobs delete "$MIGRATE_JOB" --project "$PROJECT" --region "$REGION" --quiet
+          fi
+
+      # Stopped, never deleted: it's in infra/bootstrap/. deploy-app.yml starts it again.
+      - name: Stop the app's database
+        env:
+          PROJECT: ${{ steps.gcp.outputs.project }}
+        run: |
+          policy="$(gcloud sql instances describe "$DB_INSTANCE" --project "$PROJECT" \
+            --format 'value(settings.activationPolicy)' 2>/dev/null || true)"
+          if [[ -n "$policy" && "$policy" != NEVER ]]; then
+            gcloud sql instances patch "$DB_INSTANCE" --project "$PROJECT" \
+              --activation-policy NEVER --quiet
+          fi
 
       - name: Stop
         if: inputs.action == 'stop'
