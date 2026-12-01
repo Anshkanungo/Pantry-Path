@@ -96,7 +96,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
       interval: 30s
-      timeout: 10s
+      timeout: 30s # starts a fresh Airflow CLI: 6-20 s on a busy 2-vCPU VM
       retries: 5
       start_period: 30s
     restart: always
@@ -111,7 +111,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
       interval: 30s
-      timeout: 10s
+      timeout: 30s # see airflow-scheduler
       retries: 5
       start_period: 30s
     restart: always
@@ -126,7 +126,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", 'airflow jobs check --job-type TriggererJob --hostname "$${HOSTNAME}"']
       interval: 30s
-      timeout: 10s
+      timeout: 30s # see airflow-scheduler
       retries: 5
       start_period: 30s
     restart: always

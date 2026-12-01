@@ -8,6 +8,10 @@ services:
   # Tasks run in the scheduler (LocalExecutor); airflow-cli is for ad-hoc runs
   airflow-scheduler:
     environment:
+      # Tasks the LocalExecutor runs at once (default 32, each its own process). Sized
+      # for the VM's 2 vCPUs: room for the LLM step's 4 parallel calls (llm.concurrency
+      # in config/pipeline.yaml) plus a few other tasks.
+      AIRFLOW__CORE__PARALLELISM: '8'
       # dvc-version pushes to the environment's private bucket (infra/modules/dvc-bucket)
       # with the VM's service account: the "production" or "staging" remote in .dvc/config.
       # scripts/gcp-compose.sh sets it from the VM's metadata. Pulls still use the
