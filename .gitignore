@@ -38,7 +38,7 @@ ml/pytest-report.xml
 backend/data/*
 !backend/data/.gitkeep
 
-# Terraform: providers, local state (bootstrap/) and per-person values. Commit
+# Terraform: providers, local state and per-person values. Commit
 # .terraform.lock.hcl so everyone and CI use the same provider versions.
 .terraform/
 *.tfstate
