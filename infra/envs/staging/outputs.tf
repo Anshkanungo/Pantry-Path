@@ -23,3 +23,7 @@ output "airflow_vm" {
 output "dvc_remote" {
   value = "gs://${local.dvc_bucket}/staging/dvcstore"
 }
+
+output "app" {
+  value = module.app_runtime.deploy
+}
