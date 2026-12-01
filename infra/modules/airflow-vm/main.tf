@@ -3,8 +3,8 @@
 # outputs live on a separate persistent disk (mounted at /mnt/disks/data), so they
 # survive restarts and even a rebuilt VM.
 #
-# enabled = false removes the VM only (the "suspend" switch: it's nearly all the cost);
-# the disk, and so Airflow's database and history, stays for when it comes back.
+# running = false stops the VM (the "stop" switch: compute is nearly all the cost). Its
+# disks stay, so starting it again resumes Airflow with its database and history.
 #
 # No public ports: SSH and the Airflow UI go through an IAP tunnel, e.g.
 #   gcloud compute ssh pantrypath-airflow --zone us-east1-b --tunnel-through-iap
@@ -93,8 +93,13 @@ locals {
   instance_name = "pantrypath-airflow"
 }
 
+# It briefly had count (a switch that deleted the VM); it's a single VM again
+moved {
+  from = google_compute_instance.airflow[0]
+  to   = google_compute_instance.airflow
+}
+
 resource "google_compute_instance" "airflow" {
-  count        = var.enabled ? 1 : 0
   name         = local.instance_name
   zone         = var.zone
   machine_type = var.machine_type
@@ -102,6 +107,9 @@ resource "google_compute_instance" "airflow" {
 
   # Lets Terraform stop the VM to change the machine type
   allow_stopping_for_update = true
+
+  # Stopped, only its disks are billed. Docker restarts Airflow's containers on boot.
+  desired_status = var.running ? "RUNNING" : "TERMINATED"
 
   boot_disk {
     initialize_params {

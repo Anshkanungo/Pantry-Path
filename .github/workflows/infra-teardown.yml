@@ -2,16 +2,16 @@ name: Tear down environment
 
 # Saves costs by taking an environment down, by hand only. Deploy data pipeline
 # (deploy-data-pipeline.yml) brings it back.
-#   - suspend: removes the Airflow VM only, nearly all the cost. Its data disk (Airflow's
-#              database and history), the DVC bucket and the secrets stay, so the next
-#              deploy picks up where it left off.
+#   - stop:    stops the Airflow VM, nearly all the cost (its disks, about $6 a month,
+#              are what's left). Everything stays, so the next deploy starts it and
+#              picks up where it left off.
 #   - destroy: `terraform destroy` of infra/envs/<environment>/: everything, including
 #              Airflow's database and the DVC bucket's data versions. The next deploy
 #              starts from scratch. GCS soft delete keeps the bucket's objects for 7 days
 #              and the disk's daily snapshots outlive it, if something must come back.
 # CI's login and the Terraform state bucket (infra/bootstrap/) are never touched.
 #
-#   gh workflow run infra-teardown.yml -f environment=staging -f action=suspend -f confirm=staging
+#   gh workflow run infra-teardown.yml -f environment=staging -f action=stop -f confirm=staging
 
 on:
   workflow_dispatch:
@@ -25,9 +25,9 @@ on:
       action:
         type: choice
         options:
-          - suspend
+          - stop
           - destroy
-        default: suspend
+        default: stop
       confirm:
         description: Type the environment's name to confirm
         type: string
@@ -82,9 +82,9 @@ jobs:
 
       - run: terraform init -input=false
 
-      - name: Suspend
-        if: inputs.action == 'suspend'
-        run: terraform apply -input=false -auto-approve -var suspended=true
+      - name: Stop
+        if: inputs.action == 'stop'
+        run: terraform apply -input=false -auto-approve -var stopped=true
 
       - name: Destroy
         if: inputs.action == 'destroy'

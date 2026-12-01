@@ -1,4 +1,3 @@
-# Known even while the VM is suspended (enabled = false)
 output "instance_name" {
   value = local.instance_name
 }
@@ -8,7 +7,7 @@ output "zone" {
 }
 
 output "running" {
-  value = var.enabled
+  value = var.running
 }
 
 output "data_disk" {

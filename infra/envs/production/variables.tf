@@ -4,10 +4,10 @@ variable "project_id" {
   description = "GCP project of the production environment"
 }
 
-variable "suspended" {
+variable "stopped" {
   type        = bool
   default     = false
-  description = "true removes the Airflow VM (nearly all the cost) and keeps its data"
+  description = "true stops the Airflow VM (nearly all the cost); its disks and data stay"
 }
 
 variable "region" {

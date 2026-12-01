@@ -16,10 +16,10 @@ variable "zone" {
   type = string
 }
 
-variable "enabled" {
+variable "running" {
   type        = bool
   default     = true
-  description = "false removes the VM but keeps its data disk (suspend to save costs)"
+  description = "false stops the VM; its disks and data stay (to save costs)"
 }
 
 variable "machine_type" {
