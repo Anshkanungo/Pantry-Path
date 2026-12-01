@@ -43,6 +43,7 @@ module "airflow_secrets" {
 module "airflow_vm" {
   source        = "../../modules/airflow-vm"
   project_id    = var.project_id
+  environment   = "production"
   region        = var.region
   zone          = var.zone
   machine_type  = var.airflow_vm_machine_type

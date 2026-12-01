@@ -8,12 +8,14 @@ services:
   # Tasks run in the scheduler (LocalExecutor); airflow-cli is for ad-hoc runs
   airflow-scheduler:
     environment:
-      # dvc-version pushes to the private production bucket (infra/modules/dvc-bucket) with the
-      # VM's service account; pulls still use the default remote in .dvc/config
-      PANTRYPATH_DVC_REMOTE: production
+      # dvc-version pushes to the environment's private bucket (infra/modules/dvc-bucket)
+      # with the VM's service account: the "production" or "staging" remote in .dvc/config.
+      # scripts/gcp-compose.sh sets it from the VM's metadata. Pulls still use the
+      # default remote in .dvc/config.
+      PANTRYPATH_DVC_REMOTE: ${PANTRYPATH_DVC_REMOTE:?run compose through scripts/gcp-compose.sh}
   airflow-cli:
     environment:
-      PANTRYPATH_DVC_REMOTE: production
+      PANTRYPATH_DVC_REMOTE: ${PANTRYPATH_DVC_REMOTE:?run compose through scripts/gcp-compose.sh}
 
   postgres:
     volumes:

@@ -123,6 +123,8 @@ resource "google_compute_instance" "airflow" {
 
   metadata = {
     enable-oslogin = "TRUE" # SSH keys tied to Google accounts and IAM
+    # Read by data-pipeline/scripts/gcp-compose.sh: picks the DVC remote to push to
+    pantrypath-env = var.environment
     # As a metadata key (not metadata_startup_script), so editing the script updates the
     # VM in place instead of recreating it; it runs on the next boot
     startup-script = file("${path.module}/scripts/airflow-vm-startup.sh")

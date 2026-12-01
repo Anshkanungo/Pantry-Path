@@ -2,6 +2,11 @@ variable "project_id" {
   type = string
 }
 
+variable "environment" {
+  type        = string
+  description = "production or staging: the VM's DVC remote (a remote of that name in .dvc/config)"
+}
+
 variable "region" {
   type        = string
   description = "Region of the snapshot schedule (the zone's region)"
