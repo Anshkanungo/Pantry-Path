@@ -11,11 +11,12 @@ infra/
 │   ├── airflow-vm/           Airflow VM, its service account, persistent data disk,
 │   │   └── scripts/          daily snapshots, IAP firewall rule, startup script
 │   ├── dvc-bucket/           DVC remote bucket, one prefix per environment
+│   ├── dvc-access/           who may read and write it
 │   └── github-ci/            CI's login (workload identity federation) and account,
 │                             and an environment's state bucket
 ├── bootstrap/
 │   ├── production/           a Terraform root per environment, applied by hand:
-│   └── staging/              github-ci for that project
+│   └── staging/              CI's login and the DVC bucket, which outlive a destroy
 ├── envs/
 │   ├── production/           a Terraform root: backend, providers, variables, and
 │   │                         the modules wired together (main.tf). CI applies it.
@@ -36,36 +37,37 @@ Each environment is its own GCP project, so a mistake in staging can't touch pro
 The VM knows its environment from the `pantrypath-env` instance metadata, which
 `data-pipeline/scripts/gcp-compose.sh` turns into the DVC remote it pushes to.
 
-## Deploying, suspending, destroying
+## Deploying, stopping, destroying
 
 All by hand, from GitHub Actions (Run workflow) or `gh`:
 
 ```bash
-# terraform apply, then deploy: brings a suspended or destroyed environment back
+# terraform apply, then deploy: brings a stopped or destroyed environment back
 gh workflow run deploy-data-pipeline.yml --ref my-branch -f environment=staging
 gh workflow run deploy-data-pipeline.yml --ref main -f environment=production
 
 # Save costs (confirm = the environment's name)
-gh workflow run infra-teardown.yml -f environment=staging -f action=suspend -f confirm=staging
+gh workflow run infra-teardown.yml -f environment=staging -f action=stop -f confirm=staging
 gh workflow run infra-teardown.yml -f environment=staging -f action=destroy -f confirm=staging
 ```
 
-- **suspend** removes the Airflow VM only, nearly all the cost. The data disk (Airflow's
-  database and history), DVC bucket and secrets stay: the next deploy picks up where it
-  left off. Locally: `terraform apply -var suspended=true`.
-- **destroy** is `terraform destroy` of `envs/<environment>/`: everything, including
-  Airflow's database and the DVC data versions. The next deploy starts from scratch.
-  GCS soft delete keeps the bucket's objects 7 days, and the disk's daily snapshots
-  outlive it, if something must come back. Running `terraform destroy` locally is the same.
+- **stop** stops the Airflow VM, nearly all the cost: only its disks are billed (about
+  $6 a month). The next deploy starts it and picks up where it left off. Locally:
+  `terraform apply -var stopped=true`.
+- **destroy** is `terraform destroy` of `envs/<environment>/`: everything there, including
+  Airflow's database (the disk's daily snapshots outlive it, 7 days). The DVC bucket and
+  its data versions stay: they're in `bootstrap/<environment>/`. The next deploy starts
+  Airflow from scratch. Running `terraform destroy` locally is the same.
 
 A deploy of a staging branch also applies that branch's Terraform to staging, so infra
 changes can be tested before merging too.
 
 ## CI's login (bootstrap)
 
-`bootstrap/<environment>/` holds what CI needs to run `envs/<environment>/`: the
-workload identity pool that GitHub logs in through and `pp-github-ci`, owner of its
-project. It's apart from `envs/` so a destroy never locks CI out. GCP only accepts this
+`bootstrap/<environment>/` holds what must outlive `envs/<environment>/`: the workload
+identity pool that GitHub logs in through, `pp-github-ci` (owner of its project) and the
+DVC bucket. It's apart from `envs/` so a destroy never locks CI out or deletes data
+versions; `envs/` only grants the VM access to the bucket. GCP only accepts this
 repository's jobs in the GitHub environment of the same name, and production only from
 `main`. `.github/actions/gcp-login` has each environment's login values
 (`terraform output github_actions`).
@@ -83,7 +85,8 @@ All in versioned buckets, never deleted by a destroy:
 | `envs/staging` | `pantrypath-staging-27e5-tfstate` (made by `bootstrap/staging`) | `envs/staging` |
 | `bootstrap/*` | `arched-catwalk-516022-d2-tfstate` | `bootstrap/<environment>` |
 
-`envs/production/moved.tf` maps the resources' addresses from before the module layout.
+`envs/*/moved.tf` maps resources' old addresses to their new ones, so Terraform moves them
+in state instead of replacing them.
 
 ## Running Terraform locally
 
@@ -98,4 +101,4 @@ terraform plan
 terraform apply
 ```
 
-Useful outputs: `terraform output airflow_vm` (SSH command) and `dvc_remotes`.
+Useful outputs: `terraform output airflow_vm` (SSH command) and `dvc_remote`.
