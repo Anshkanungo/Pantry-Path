@@ -55,13 +55,13 @@ module "airflow_vm" {
   depends_on    = [module.project_services]
 }
 
-# The pipeline's DVC remote. The VM pushes to production/ (PANTRYPATH_DVC_REMOTE in
-# data-pipeline/docker-compose.gcp.yaml); staging/ has no writer yet.
+# The pipeline's DVC remote: the "production" remote in .dvc/config. Staging has its own
+# bucket in its own project (../staging/).
 module "dvc_bucket" {
   source       = "../../modules/dvc-bucket"
   name         = "${var.project_id}-dvc"
   location     = var.region
-  environments = ["production", "staging"]
+  environments = ["production"]
   readers = {
     airflow_vm = module.airflow_vm.service_account_member
   }
