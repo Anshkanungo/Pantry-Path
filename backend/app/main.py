@@ -70,6 +70,21 @@ log = logging.getLogger("pantrypath.api")
 COOKIE = "pantrypath_login"
 
 
+class AppFiles(StaticFiles):
+    """The built React app. Vite's files under /assets/ have the content's hash in their
+    names, so they never change and are cached for a year. Everything else (index.html,
+    sw.js, the manifest) is checked on every load, so a deploy reaches browsers at once
+    instead of an old index.html asking for assets the new image no longer has."""
+
+    def file_response(self, full_path: Any, stat_result: Any, scope: Any,
+                      status_code: int = 200) -> Response:
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable" if scope["path"].startswith("/assets/")
+            else "no-cache")
+        return response
+
+
 def current_user(request: Request) -> dict[str, Any]:
     """The logged-in user, from the login cookie; 401 without a valid login."""
     user = request.app.state.accounts.user_for(request.cookies.get(COOKIE))
@@ -350,7 +365,7 @@ def create_app(settings: Settings | None = None, engine: Engine | None = None) -
 
     # The built React app (frontend/dist), when there is one: one server for a demo
     if settings.frontend_dist.is_dir():
-        app.mount("/", StaticFiles(directory=settings.frontend_dist, html=True), name="app")
+        app.mount("/", AppFiles(directory=settings.frontend_dist, html=True), name="app")
     return app
 
 
