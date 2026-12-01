@@ -22,6 +22,10 @@ name: Deploy data pipeline
 # outside what a destroy removes.
 
 on:
+  # TEMPORARY: test this branch on staging before merging (a pushed run has no inputs)
+  push:
+    branches:
+      - shivu/staging
   workflow_dispatch:
     inputs:
       environment:
@@ -35,7 +39,7 @@ on:
 # One run per environment at a time across this and infra-teardown.yml, never
 # cancelled midway (Terraform or a deploy stopped halfway is worse than waiting)
 concurrency:
-  group: pantrypath-${{ inputs.environment }}
+  group: pantrypath-${{ inputs.environment || 'staging' }}
   cancel-in-progress: false
 
 permissions:
@@ -49,11 +53,11 @@ jobs:
   infra:
     needs: test
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.environment || 'staging' }}
     timeout-minutes: 30
     defaults:
       run:
-        working-directory: infra/envs/${{ inputs.environment }}
+        working-directory: infra/envs/${{ inputs.environment || 'staging' }}
     outputs:
       vm: ${{ steps.vm.outputs.name }}
       zone: ${{ steps.vm.outputs.zone }}
@@ -70,7 +74,7 @@ jobs:
 
       - uses: ./.github/actions/gcp-login
         with:
-          environment: ${{ inputs.environment }}
+          environment: ${{ inputs.environment || 'staging' }}
 
       - uses: hashicorp/setup-terraform@v3
         with:
@@ -90,7 +94,7 @@ jobs:
   deploy:
     needs: infra
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.environment || 'staging' }}
     # gcp-deploy.sh waits up to 60 min for DAG runs, then builds and restarts Airflow
     timeout-minutes: 120
     env:
@@ -105,7 +109,7 @@ jobs:
       - id: gcp
         uses: ./.github/actions/gcp-login
         with:
-          environment: ${{ inputs.environment }}
+          environment: ${{ inputs.environment || 'staging' }}
 
       # SSH as the CI account through IAP (OS Login). Each run's key expires after an
       # hour, so keys don't pile up on the account's login profile. Unquoted below on
