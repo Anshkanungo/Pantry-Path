@@ -37,12 +37,15 @@ Demo results are validated against the `result.json` contract, so the frontend s
 
 ```bash
 pip install -r requirements-live.txt     # the model and pipeline packages
-(cd .. && dvc pull)                      # dish catalog + allergen snapshot
+gcloud auth application-default login    # once: the DVC bucket is private
+(cd .. && dvc pull -r production)        # dish catalog + allergen snapshot
 ollama pull qwen3:4b-q4_K_M && ollama serve
 PANTRYPATH_MODE=live uvicorn app.main:app
 ```
 
-plus `KROGER_CLIENT_ID` and `KROGER_CLIENT_SECRET` in the repo-root `.env` (copy `.env.example`; `REDCIRCLE_API_KEY` adds the Target fallback). For the deployed model server, set `MODEL_SERVER_URL` to the Cloud Run URL and `MODEL_SERVER_AUTH=google` (`ml/README.md`). Live mode fails at startup, with the reason, if the packages, the data or the champion are missing. It never falls back to demo data on its own.
+The data comes from the `production` DVC remote: the private bucket `gs://arched-catwalk-516022-d2-dvc` in the production GCP project, which the production Airflow VM pushes to (`infra/README.md`). Your Google account needs read access to it (Storage Object Viewer on the bucket).
+
+Live mode also needs `KROGER_CLIENT_ID` and `KROGER_CLIENT_SECRET` in the repo-root `.env` (copy `.env.example`; `REDCIRCLE_API_KEY` adds the Target fallback). For the deployed model server, set `MODEL_SERVER_URL` to the Cloud Run URL and `MODEL_SERVER_AUTH=google` (`ml/README.md`). Live mode fails at startup, with the reason, if the packages, the data or the champion are missing. It never falls back to demo data on its own.
 
 Good to know when running it:
 
