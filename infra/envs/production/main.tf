@@ -46,6 +46,7 @@ module "airflow_vm" {
   environment   = "production"
   region        = var.region
   zone          = var.zone
+  enabled       = !var.suspended
   machine_type  = var.airflow_vm_machine_type
   data_disk_gb  = var.airflow_data_disk_gb
   network_name  = module.network.network_name

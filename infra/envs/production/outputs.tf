@@ -11,6 +11,7 @@ output "terraform_identity" {
 
 output "airflow_vm" {
   value = {
+    running         = module.airflow_vm.running
     name            = module.airflow_vm.instance_name
     zone            = module.airflow_vm.zone
     service_account = module.airflow_vm.service_account_email

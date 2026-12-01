@@ -3,6 +3,9 @@
 # outputs live on a separate persistent disk (mounted at /mnt/disks/data), so they
 # survive restarts and even a rebuilt VM.
 #
+# enabled = false removes the VM only (the "suspend" switch: it's nearly all the cost);
+# the disk, and so Airflow's database and history, stays for when it comes back.
+#
 # No public ports: SSH and the Airflow UI go through an IAP tunnel, e.g.
 #   gcloud compute ssh pantrypath-airflow --zone us-east1-b --tunnel-through-iap
 #   gcloud compute start-iap-tunnel pantrypath-airflow 8080 --local-host-port=localhost:8080 --zone us-east1-b
@@ -41,10 +44,8 @@ resource "google_compute_disk" "airflow_data" {
   type = "pd-balanced"
   size = var.data_disk_gb
 
-  # Terraform refuses to delete it: losing it loses Airflow's database
-  lifecycle {
-    prevent_destroy = true
-  }
+  # `terraform destroy` deletes it, and Airflow's database with it. The daily snapshots
+  # below outlive it (KEEP_AUTO_SNAPSHOTS), up to 7 days: restore from one by hand.
 }
 
 # Daily snapshots, kept 7 days: backups of Airflow's database
@@ -88,8 +89,13 @@ resource "google_compute_firewall" "airflow_iap" {
 
 # ---- VM ----
 
+locals {
+  instance_name = "pantrypath-airflow"
+}
+
 resource "google_compute_instance" "airflow" {
-  name         = "pantrypath-airflow"
+  count        = var.enabled ? 1 : 0
+  name         = local.instance_name
   zone         = var.zone
   machine_type = var.machine_type
   tags         = ["airflow"]

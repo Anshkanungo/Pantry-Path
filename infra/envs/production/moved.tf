@@ -112,9 +112,10 @@ moved {
   to   = module.airflow_vm.google_compute_firewall.airflow_iap
 }
 
+# The VM's own move is done; since it got `count` (the suspend switch) it is [0]
 moved {
-  from = google_compute_instance.airflow
-  to   = module.airflow_vm.google_compute_instance.airflow
+  from = module.airflow_vm.google_compute_instance.airflow
+  to   = module.airflow_vm.google_compute_instance.airflow[0]
 }
 
 moved {

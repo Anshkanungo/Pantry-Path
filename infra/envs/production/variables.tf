@@ -3,6 +3,12 @@ variable "project_id" {
   description = "GCP project (set in terraform.tfvars or TF_VAR_project_id)"
 }
 
+variable "suspended" {
+  type        = bool
+  default     = false
+  description = "true removes the Airflow VM (nearly all the cost) and keeps its data"
+}
+
 variable "region" {
   type    = string
   default = "us-east1"

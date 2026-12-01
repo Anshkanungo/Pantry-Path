@@ -16,6 +16,12 @@ variable "zone" {
   type = string
 }
 
+variable "enabled" {
+  type        = bool
+  default     = true
+  description = "false removes the VM but keeps its data disk (suspend to save costs)"
+}
+
 variable "machine_type" {
   type        = string
   description = "e.g. e2-standard-2 (2 vCPU, 8 GB: the pipeline is tested with 8 GB for Docker)"

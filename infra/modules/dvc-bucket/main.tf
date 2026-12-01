@@ -9,14 +9,11 @@ resource "google_storage_bucket" "dvc" {
   location                    = var.location
   uniform_bucket_level_access = true
   public_access_prevention    = "enforced"
-  force_destroy               = false
+  force_destroy               = true # `terraform destroy` deletes it with every data version
 
   # No object versioning: DVC stores each file under its content hash and never
-  # overwrites one. GCS soft delete (7 days by default) still covers accidental deletes.
-
-  lifecycle {
-    prevent_destroy = true # Terraform refuses to delete it: it holds every data version
-  }
+  # overwrites one. GCS soft delete (7 days by default) still covers accidental deletes,
+  # including a `terraform destroy`.
 }
 
 # Readers see the whole bucket (DVC lists the remote to see what's already pushed)
