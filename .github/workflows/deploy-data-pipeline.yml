@@ -31,7 +31,7 @@ on:
           - production
         default: staging
 
-# One run per environment at a time across this and infra-teardown.yml, never
+# One run per environment at a time across this, deploy-app.yml and infra-teardown.yml, never
 # cancelled midway (Terraform or a deploy stopped halfway is worse than waiting)
 concurrency:
   group: pantrypath-${{ inputs.environment }}

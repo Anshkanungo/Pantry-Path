@@ -181,3 +181,22 @@ def test_a_kind_of_food_can_be_searched_without_guided_builds(user_client):
     assert card["kind"] == "confirm"
     job = wait_for(user_client, confirm(user_client, chat, card).json()["job"]["id"])
     assert job["status"] == "done" and job["result"]["ingredients"]
+
+
+def test_the_built_app_is_served_with_cache_headers(tmp_path):
+    """index.html and sw.js are checked on every load, so a deploy reaches browsers at
+    once; Vite's hashed assets never change and are cached for a year."""
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text('<div id="root"></div>')
+    (tmp_path / "sw.js").write_text("// service worker")
+    (tmp_path / "assets" / "index-abc123.js").write_text("// app")
+    with make_client(frontend_dist=tmp_path) as client:
+        page = client.get("/")
+        assert '<div id="root">' in page.text
+        assert page.headers["cache-control"] == "no-cache"
+        assert client.get("/sw.js").headers["cache-control"] == "no-cache"
+        asset = client.get("/assets/index-abc123.js")
+        assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"
+        again = client.get("/", headers={"If-None-Match": page.headers["etag"]})
+        assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"
+        assert client.get("/api/health").json()["status"] == "ok"

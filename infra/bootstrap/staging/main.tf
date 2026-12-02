@@ -1,5 +1,5 @@
 # What outlives ../../envs/staging/: CI's way in (GitHub's login and its account),
-# the environment's Terraform state and its DVC bucket. Applied by hand, rarely; nothing
+# the environment's Terraform state, its DVC bucket and the app's database. Applied by hand, rarely; nothing
 # in CI changes it, and destroying the environment leaves it alone.
 
 terraform {
@@ -8,6 +8,10 @@ terraform {
     google = {
       source  = "hashicorp/google"
       version = "~> 7.0"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
     }
   }
 
@@ -50,6 +54,28 @@ import {
 
 output "dvc_remotes" {
   value = module.dvc_bucket.remotes
+}
+
+# The app's database (Cloud SQL) and its secrets: accounts, encrypted preferences and
+# saved lists outlive a destroy of ../../envs/staging/, which holds the app's access to them
+# (modules/app-runtime).
+module "app_services" {
+  source = "../../modules/project-services"
+  services = [
+    "sqladmin.googleapis.com",
+    "secretmanager.googleapis.com",
+  ]
+  depends_on = [module.github_ci] # the Service Usage API
+}
+
+module "app_database" {
+  source     = "../../modules/app-database"
+  region     = "us-east1"
+  depends_on = [module.app_services]
+}
+
+output "app_database" {
+  value = module.app_database.instance
 }
 
 # .github/actions/gcp-login/action.yml has these two values for "staging"

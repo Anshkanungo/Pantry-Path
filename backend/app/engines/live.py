@@ -1,8 +1,9 @@
 """Live engine: the champion's A1, A2 and A3 and the data pipeline's request flow.
 
-Needs requirements-live.txt, the dish catalog and allergen snapshot (dvc pull), a model
-server (MODEL_SERVER_URL, or the Ollama default in ml/configs/candidates.yaml) and the
-Kroger keys in the repo-root .env. See backend/README.md.
+Needs requirements-live.txt, the dish catalog and allergen snapshot (dvc pull -r production:
+the DVC bucket in the production project), a model server (MODEL_SERVER_URL, or the Ollama
+default in ml/configs/candidates.yaml) and the Kroger keys in the repo-root .env. See
+backend/README.md.
 
 The models never decide what is safe: verdicts come from diet_rules inside build_result,
 and A3's answer is held to result.json by its own check before it gets here.
@@ -338,7 +339,8 @@ class LiveEngine:
                               kind="provider") from exc
         except DataUnavailableError as exc:
             raise EngineError("The server is missing its reference data (dish catalog or "
-                              "allergen snapshot): run dvc pull.", kind="data") from exc
+                              "allergen snapshot): run dvc pull -r production.",
+                              kind="data") from exc
         except LLMError as exc:
             if stronger:
                 raise error_for(exc, self.stronger.label or "The stronger model") from exc
