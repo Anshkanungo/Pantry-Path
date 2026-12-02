@@ -5,8 +5,9 @@ pointer file next to each output, and a person reviews and commits those with gi
 every data version is tied to a code version. Without a DVC remote the data is still
 versioned in the local DVC cache; the step warns (and alerts) instead of failing.
 
-The push goes to PANTRYPATH_DVC_REMOTE when it's set (the Airflow VM sets "production"),
-else to dvc.remote in config/pipeline.yaml. Pulls use the repo's default remote.
+The push goes to PANTRYPATH_DVC_REMOTE when it's set (each Airflow VM sets its
+environment, "production" or "staging"), else to dvc.remote in config/pipeline.yaml.
+Pulls use the repo's default remote.
 """
 
 import logging

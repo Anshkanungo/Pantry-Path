@@ -9,4 +9,4 @@
 ['remote "production"']
     url = gs://arched-catwalk-516022-d2-dvc/production/dvcstore
 ['remote "staging"']
-    url = gs://arched-catwalk-516022-d2-dvc/staging/dvcstore
+    url = gs://pantrypath-staging-27e5-dvc/staging/dvcstore

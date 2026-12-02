@@ -43,8 +43,10 @@ module "airflow_secrets" {
 module "airflow_vm" {
   source        = "../../modules/airflow-vm"
   project_id    = var.project_id
+  environment   = "production"
   region        = var.region
   zone          = var.zone
+  running       = !var.stopped
   machine_type  = var.airflow_vm_machine_type
   data_disk_gb  = var.airflow_data_disk_gb
   network_name  = module.network.network_name
@@ -53,29 +55,20 @@ module "airflow_vm" {
   depends_on    = [module.project_services]
 }
 
-# The pipeline's DVC remote. The VM pushes to production/ (PANTRYPATH_DVC_REMOTE in
-# data-pipeline/docker-compose.gcp.yaml); staging/ has no writer yet.
-module "dvc_bucket" {
-  source       = "../../modules/dvc-bucket"
-  name         = "${var.project_id}-dvc"
-  location     = var.region
-  environments = ["production", "staging"]
+# The pipeline's DVC remote: the "production" remote in .dvc/config. The bucket itself is
+# in ../../bootstrap/production/, so a destroy leaves it; this is the VM's access to it.
+# Staging has its own bucket in its own project.
+locals {
+  dvc_bucket = "${var.project_id}-dvc"
+}
+
+module "dvc_access" {
+  source = "../../modules/dvc-access"
+  bucket = local.dvc_bucket
   readers = {
     airflow_vm = module.airflow_vm.service_account_member
   }
   prefix_writers = {
     airflow_vm_production = { member = module.airflow_vm.service_account_member, prefix = "production" }
   }
-  depends_on = [module.project_services]
-}
-
-# .github/workflows/deploy-data-pipeline.yml logs in through this
-module "github_deploy" {
-  source                  = "../../modules/github-deploy"
-  project_id              = var.project_id
-  github_repository       = var.github_repository
-  vm_instance_name        = module.airflow_vm.instance_name
-  vm_zone                 = module.airflow_vm.zone
-  vm_service_account_name = module.airflow_vm.service_account_name
-  depends_on              = [module.project_services]
 }

@@ -1,40 +1,40 @@
 name: Deploy data pipeline
 
-# On a merge to main that changes the data pipeline: run its tests, then deploy the
-# merged commit to the Airflow VM (infra/modules/airflow-vm).
+# Brings an environment up to date and deploys the data pipeline to it, by hand only:
+# Actions -> Deploy data pipeline -> Run workflow, or
+#   gh workflow run deploy-data-pipeline.yml --ref <branch> -f environment=staging
+#   - staging:    any branch, e.g. a PR's, to test it before merging
+#   - production: main only
 #
-# The deploy copies `git archive` of the commit to the VM over an IAP tunnel and runs
-# data-pipeline/scripts/gcp-deploy.sh there, which waits for DAG runs to finish, swaps
-# the code in the VM's repo copy and restarts Airflow (details in the script).
+#   1. infra:  `terraform apply` in infra/envs/<environment>/ from the chosen branch:
+#              starts a stopped VM, recreates whatever is missing after a destroy, and applies
+#              any infra changes on the branch
+#   2. deploy: waits until the Airflow VM is ready (a new one installs Docker first),
+#              copies `git archive` of the commit to it over an IAP tunnel and runs
+#              data-pipeline/scripts/gcp-deploy.sh there, which waits for DAG runs to
+#              finish, swaps the code and restarts Airflow (details in the script)
+# Teardown (stop or destroy) is infra-teardown.yml.
 #
-# Login to GCP is workload identity federation (infra/modules/github-deploy): no key is
-# stored here, and GCP only accepts tokens from this repository's main branch. Set in the
-# repository
-# settings (Settings -> Secrets and variables -> Actions -> Variables), from
-# `terraform output github_actions` in infra/envs/production/:
-#   GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_DEPLOY_SERVICE_ACCOUNT
-# Only merges should reach main: protect the branch so it requires a pull request.
+# Login to GCP is workload identity federation (.github/actions/gcp-login): no key is
+# stored here. Each GCP project only accepts this repository's jobs in its own GitHub
+# environment, and production's only from main. That login lives in infra/bootstrap/,
+# outside what a destroy removes.
 
 on:
-  # Shows the "Run workflow" button, so a branch with its own version of this workflow
-  # can be run by hand (GitHub runs the chosen branch's file). Run on main, it does
-  # nothing: main deploys on merges.
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - "data-pipeline/**"
-      - "shared/**"
-      - "data/golden/**"
-      - ".dvc/config"
-      - ".github/workflows/deploy-data-pipeline.yml"
-      - ".github/workflows/data-pipeline.yml"
+    inputs:
+      environment:
+        description: Where to deploy (production only from main)
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
 
-# One deploy at a time, never cancelled midway. If several merges queue up, GitHub keeps
-# only the newest waiting run, which deploys the latest commit.
+# One run per environment at a time across this and infra-teardown.yml, never
+# cancelled midway (Terraform or a deploy stopped halfway is worse than waiting)
 concurrency:
-  group: deploy-data-pipeline
+  group: pantrypath-${{ inputs.environment }}
   cancel-in-progress: false
 
 permissions:
@@ -42,42 +42,90 @@ permissions:
   id-token: write   # workload identity federation
 
 jobs:
-  test:
-    uses: ./.github/workflows/data-pipeline.yml
+  infra:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: infra/envs/${{ inputs.environment }}
+    outputs:
+      vm: ${{ steps.vm.outputs.name }}
+      zone: ${{ steps.vm.outputs.zone }}
+    steps:
+      # GCP refuses production logins from other branches anyway; this says why up front
+      - name: Production deploys main only
+        if: inputs.environment == 'production' && github.ref != 'refs/heads/main'
+        working-directory: .
+        run: |
+          echo "::error::Production deploys only from main (this run is on $GITHUB_REF_NAME)"
+          exit 1
+
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/gcp-login
+        with:
+          environment: ${{ inputs.environment }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.15.0"
+          terraform_wrapper: false   # plain stdout, for `terraform output` below
+
+      - run: terraform init -input=false
+
+      # stopped=false: a stopped VM starts again
+      - run: terraform apply -input=false -auto-approve -var stopped=false
+
+      - id: vm
+        run: |
+          echo "name=$(terraform output -json airflow_vm | jq -r .name)" >> "$GITHUB_OUTPUT"
+          echo "zone=$(terraform output -json airflow_vm | jq -r .zone)" >> "$GITHUB_OUTPUT"
 
   deploy:
-    needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: infra
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${{ inputs.environment }}
     # gcp-deploy.sh waits up to 60 min for DAG runs, then builds and restarts Airflow
     timeout-minutes: 120
     env:
-      VM: pantrypath-airflow
-      ZONE: us-east1-b
+      VM: ${{ needs.infra.outputs.vm }}
+      ZONE: ${{ needs.infra.outputs.zone }}
       # Unique per commit, so a leftover from a failed run is never deployed
       RELEASE: pantrypath-${{ github.sha }}.tar.gz
       SCRIPT: pantrypath-deploy-${{ github.sha }}.sh
     steps:
-      - name: Check the repository variables
-        env:
-          PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
-        run: |
-          if [[ -z "$PROVIDER" || -z "$ACCOUNT" ]]; then
-            echo "::error::Set GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_DEPLOY_SERVICE_ACCOUNT (terraform output github_actions in infra/envs/production/)"
-            exit 1
-          fi
-
       - uses: actions/checkout@v7
 
-      - id: auth
-        uses: google-github-actions/auth@v2
+      - id: gcp
+        uses: ./.github/actions/gcp-login
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          environment: ${{ inputs.environment }}
 
-      - uses: google-github-actions/setup-gcloud@v2
+      # SSH as the CI account through IAP (OS Login). Each run's key expires after an
+      # hour, so keys don't pile up on the account's login profile. Unquoted below on
+      # purpose: it's a list of flags.
+      - name: Set up SSH
+        env:
+          PROJECT: ${{ steps.gcp.outputs.project }}
+        run: |
+          echo "SSH_FLAGS=--project $PROJECT --zone $ZONE --tunnel-through-iap --ssh-key-expire-after 1h --strict-host-key-checking no --quiet" >> "$GITHUB_ENV"
+
+      # A VM the infra job just created boots, then its startup script
+      # (infra/modules/airflow-vm/scripts/) mounts the data disk and installs Docker,
+      # a few minutes. Ready = both done and the Docker daemon answers.
+      - name: Wait for the VM
+        run: |
+          deadline=$(( $(date +%s) + 15 * 60 ))
+          until gcloud compute ssh "$VM" $SSH_FLAGS \
+              --command "mountpoint -q /mnt/disks/data && sudo docker info >/dev/null 2>&1" 2>/dev/null; do
+            if (( $(date +%s) > deadline )); then
+              echo "::error::$VM not ready after 15 min (check its serial console for the startup script)"
+              exit 1
+            fi
+            echo "waiting for $VM"
+            sleep 20
+          done
 
       - name: Package the release
         run: |
@@ -85,21 +133,10 @@ jobs:
           cp data-pipeline/scripts/gcp-deploy.sh "$SCRIPT"
           ls -lh "$RELEASE"
 
-      # SSH as the deploy account through IAP (OS Login). Each run's key expires after an
-      # hour, so keys don't pile up on the account's login profile.
       - name: Copy the release to the VM
-        env:
-          PROJECT: ${{ steps.auth.outputs.project_id }}
-        run: |
-          gcloud compute scp "$RELEASE" "$SCRIPT" "$VM:/tmp/" \
-            --project "$PROJECT" --zone "$ZONE" --tunnel-through-iap \
-            --ssh-key-expire-after 1h --strict-host-key-checking no --quiet
+        run: gcloud compute scp "$RELEASE" "$SCRIPT" "$VM:/tmp/" $SSH_FLAGS
 
       - name: Deploy
-        env:
-          PROJECT: ${{ steps.auth.outputs.project_id }}
         run: |
-          gcloud compute ssh "$VM" \
-            --project "$PROJECT" --zone "$ZONE" --tunnel-through-iap \
-            --ssh-key-expire-after 1h --strict-host-key-checking no --quiet \
+          gcloud compute ssh "$VM" $SSH_FLAGS \
             --command "sudo bash /tmp/$SCRIPT /tmp/$RELEASE $GITHUB_SHA; code=\$?; rm -f /tmp/$SCRIPT; exit \$code"

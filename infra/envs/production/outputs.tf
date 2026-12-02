@@ -11,6 +11,7 @@ output "terraform_identity" {
 
 output "airflow_vm" {
   value = {
+    running         = module.airflow_vm.running
     name            = module.airflow_vm.instance_name
     zone            = module.airflow_vm.zone
     service_account = module.airflow_vm.service_account_email
@@ -19,14 +20,6 @@ output "airflow_vm" {
   }
 }
 
-output "dvc_remotes" {
-  value = module.dvc_bucket.remotes
-}
-
-# Set these as GitHub repository variables (Settings -> Secrets and variables -> Actions)
-output "github_actions" {
-  value = {
-    GCP_WORKLOAD_IDENTITY_PROVIDER = module.github_deploy.workload_identity_provider
-    GCP_DEPLOY_SERVICE_ACCOUNT     = module.github_deploy.service_account_email
-  }
+output "dvc_remote" {
+  value = "gs://${local.dvc_bucket}/production/dvcstore"
 }

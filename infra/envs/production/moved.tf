@@ -112,62 +112,21 @@ moved {
   to   = module.airflow_vm.google_compute_firewall.airflow_iap
 }
 
-moved {
-  from = google_compute_instance.airflow
-  to   = module.airflow_vm.google_compute_instance.airflow
+# The DVC bucket moved to ../../bootstrap/production/ (2026-11-30): forget it here without
+# deleting it (bootstrap imports it); its access moved to the dvc-access module.
+removed {
+  from = module.dvc_bucket.google_storage_bucket.dvc
+  lifecycle {
+    destroy = false
+  }
 }
 
 moved {
-  from = google_storage_bucket.dvc
-  to   = module.dvc_bucket.google_storage_bucket.dvc
+  from = module.dvc_bucket.google_storage_bucket_iam_member.reader
+  to   = module.dvc_access.google_storage_bucket_iam_member.reader
 }
 
 moved {
-  from = google_storage_bucket_iam_member.airflow_vm_dvc_read
-  to   = module.dvc_bucket.google_storage_bucket_iam_member.reader["airflow_vm"]
-}
-
-moved {
-  from = google_storage_bucket_iam_member.airflow_vm_dvc_write_production
-  to   = module.dvc_bucket.google_storage_bucket_iam_member.prefix_writer["airflow_vm_production"]
-}
-
-moved {
-  from = google_iam_workload_identity_pool.github
-  to   = module.github_deploy.google_iam_workload_identity_pool.github
-}
-
-moved {
-  from = google_iam_workload_identity_pool_provider.github
-  to   = module.github_deploy.google_iam_workload_identity_pool_provider.github
-}
-
-moved {
-  from = google_service_account.github_deploy
-  to   = module.github_deploy.google_service_account.github_deploy
-}
-
-moved {
-  from = google_service_account_iam_member.github_deploy_wif
-  to   = module.github_deploy.google_service_account_iam_member.github_deploy_wif
-}
-
-moved {
-  from = google_project_iam_member.github_deploy_compute_viewer
-  to   = module.github_deploy.google_project_iam_member.github_deploy_compute_viewer
-}
-
-moved {
-  from = google_iap_tunnel_instance_iam_member.github_deploy
-  to   = module.github_deploy.google_iap_tunnel_instance_iam_member.github_deploy
-}
-
-moved {
-  from = google_compute_instance_iam_member.github_deploy_os_admin_login
-  to   = module.github_deploy.google_compute_instance_iam_member.github_deploy_os_admin_login
-}
-
-moved {
-  from = google_service_account_iam_member.github_deploy_act_as_vm
-  to   = module.github_deploy.google_service_account_iam_member.github_deploy_act_as_vm
+  from = module.dvc_bucket.google_storage_bucket_iam_member.prefix_writer
+  to   = module.dvc_access.google_storage_bucket_iam_member.prefix_writer
 }

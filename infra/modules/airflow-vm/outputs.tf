@@ -1,9 +1,13 @@
 output "instance_name" {
-  value = google_compute_instance.airflow.name
+  value = local.instance_name
 }
 
 output "zone" {
-  value = google_compute_instance.airflow.zone
+  value = var.zone
+}
+
+output "running" {
+  value = var.running
 }
 
 output "data_disk" {

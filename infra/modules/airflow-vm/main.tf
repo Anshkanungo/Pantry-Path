@@ -3,6 +3,9 @@
 # outputs live on a separate persistent disk (mounted at /mnt/disks/data), so they
 # survive restarts and even a rebuilt VM.
 #
+# running = false stops the VM (the "stop" switch: compute is nearly all the cost). Its
+# disks stay, so starting it again resumes Airflow with its database and history.
+#
 # No public ports: SSH and the Airflow UI go through an IAP tunnel, e.g.
 #   gcloud compute ssh pantrypath-airflow --zone us-east1-b --tunnel-through-iap
 #   gcloud compute start-iap-tunnel pantrypath-airflow 8080 --local-host-port=localhost:8080 --zone us-east1-b
@@ -41,10 +44,8 @@ resource "google_compute_disk" "airflow_data" {
   type = "pd-balanced"
   size = var.data_disk_gb
 
-  # Terraform refuses to delete it: losing it loses Airflow's database
-  lifecycle {
-    prevent_destroy = true
-  }
+  # `terraform destroy` deletes it, and Airflow's database with it. The daily snapshots
+  # below outlive it (KEEP_AUTO_SNAPSHOTS), up to 7 days: restore from one by hand.
 }
 
 # Daily snapshots, kept 7 days: backups of Airflow's database
@@ -88,14 +89,27 @@ resource "google_compute_firewall" "airflow_iap" {
 
 # ---- VM ----
 
+locals {
+  instance_name = "pantrypath-airflow"
+}
+
+# It briefly had count (a switch that deleted the VM); it's a single VM again
+moved {
+  from = google_compute_instance.airflow[0]
+  to   = google_compute_instance.airflow
+}
+
 resource "google_compute_instance" "airflow" {
-  name         = "pantrypath-airflow"
+  name         = local.instance_name
   zone         = var.zone
   machine_type = var.machine_type
   tags         = ["airflow"]
 
   # Lets Terraform stop the VM to change the machine type
   allow_stopping_for_update = true
+
+  # Stopped, only its disks are billed. Docker restarts Airflow's containers on boot.
+  desired_status = var.running ? "RUNNING" : "TERMINATED"
 
   boot_disk {
     initialize_params {
@@ -123,6 +137,8 @@ resource "google_compute_instance" "airflow" {
 
   metadata = {
     enable-oslogin = "TRUE" # SSH keys tied to Google accounts and IAM
+    # Read by data-pipeline/scripts/gcp-compose.sh: picks the DVC remote to push to
+    pantrypath-env = var.environment
     # As a metadata key (not metadata_startup_script), so editing the script updates the
     # VM in place instead of recreating it; it runs on the next boot
     startup-script = file("${path.module}/scripts/airflow-vm-startup.sh")

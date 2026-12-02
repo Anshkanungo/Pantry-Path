@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs docker compose on the Airflow VM (infra/modules/airflow-vm) with the GCP override and
-# Airflow's secrets from Secret Manager. Use it for every compose command on the VM:
+# Runs docker compose on the Airflow VM (infra/modules/airflow-vm) with the GCP override,
+# Airflow's secrets from Secret Manager and the VM's environment (production/staging). Use it for every compose command on the VM:
 #
 #   scripts/gcp-compose.sh up -d --build
 #   scripts/gcp-compose.sh ps
@@ -25,5 +25,12 @@ _AIRFLOW_WWW_USER_PASSWORD="$(secret airflow-admin-password)"
 FERNET_KEY="$(secret airflow-fernet-key)"
 AIRFLOW__API_AUTH__JWT_SECRET="$(secret airflow-jwt-secret)"
 export AIRFLOW_DB_PASSWORD _AIRFLOW_WWW_USER_PASSWORD FERNET_KEY AIRFLOW__API_AUTH__JWT_SECRET
+
+# The VM's environment (production or staging), set by Terraform as instance metadata.
+# dvc-version pushes to the DVC remote of the same name (.dvc/config).
+PANTRYPATH_DVC_REMOTE="$(curl -fsS -H 'Metadata-Flavor: Google' \
+  http://metadata.google.internal/computeMetadata/v1/instance/attributes/pantrypath-env)" \
+  || { echo "error: instance metadata pantrypath-env is not set" >&2; exit 1; }
+export PANTRYPATH_DVC_REMOTE
 
 exec docker compose -f docker-compose.yaml -f docker-compose.gcp.yaml "$@"

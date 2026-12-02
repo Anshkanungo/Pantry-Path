@@ -1,6 +1,13 @@
 variable "project_id" {
   type        = string
-  description = "GCP project (set in terraform.tfvars or TF_VAR_project_id)"
+  default     = "arched-catwalk-516022-d2"
+  description = "GCP project of the production environment"
+}
+
+variable "stopped" {
+  type        = bool
+  default     = false
+  description = "true stops the Airflow VM (nearly all the cost); its disks and data stay"
 }
 
 variable "region" {
@@ -29,10 +36,4 @@ variable "airflow_data_disk_gb" {
   type        = number
   default     = 10
   description = "Size of the Airflow VM's persistent data disk (can grow later, not shrink)"
-}
-
-variable "github_repository" {
-  type        = string
-  default     = "Khushal070/Pantry-Path"
-  description = "owner/name of the GitHub repository allowed to deploy"
 }
