@@ -1,4 +1,4 @@
-# Secrets for Airflow on the VM, generated here and stored in Secret Manager:
+# Secrets for Airflow on the VM in Secret Manager. Generated here:
 #   airflow-db-password     Postgres (the postgres container and Airflow's connection)
 #   airflow-admin-password  the Airflow UI's admin login
 #   airflow-fernet-key      encrypts connection passwords and variables in Postgres
@@ -80,4 +80,25 @@ resource "google_secret_manager_secret" "airflow_jwt_secret" {
 resource "google_secret_manager_secret_version" "airflow_jwt_secret" {
   secret      = google_secret_manager_secret.airflow_jwt_secret.id
   secret_data = random_password.airflow_jwt.result
+}
+
+# ---- Store API keys: created empty, values added by hand ----
+#
+# The request flow's store APIs (data-pipeline/src/pantrypath_pipeline/providers/):
+#   kroger-client-id, kroger-client-secret   Kroger Products and Locations API (free app at
+#                                            developer.kroger.com)
+#   redcircle-api-key                        RedCircle, the Target fallback (paid credits)
+# These come from outside, so Terraform only creates the secrets, with no version: the
+# keys never pass through Terraform or its state. Add or rotate a value with
+#   printf '%s' "$KEY" | gcloud secrets versions add kroger-client-id --data-file=- --project <project>
+# then re-run scripts/gcp-compose.sh up -d on the VM (containers keep the values they were
+# created with). Optional: without a version, the batch pipeline still runs and only
+# requests fail (gcp-compose.sh warns).
+
+resource "google_secret_manager_secret" "store_api" {
+  for_each  = toset(["kroger-client-id", "kroger-client-secret", "redcircle-api-key"])
+  secret_id = each.key
+  replication {
+    auto {}
+  }
 }

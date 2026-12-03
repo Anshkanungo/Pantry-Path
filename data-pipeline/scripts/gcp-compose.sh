@@ -26,6 +26,18 @@ FERNET_KEY="$(secret airflow-fernet-key)"
 AIRFLOW__API_AUTH__JWT_SECRET="$(secret airflow-jwt-secret)"
 export AIRFLOW_DB_PASSWORD _AIRFLOW_WWW_USER_PASSWORD FERNET_KEY AIRFLOW__API_AUTH__JWT_SECRET
 
+# Store API keys for requests (added by hand, see infra/modules/airflow-secrets). Optional:
+# without a value only requests fail, so warn and carry on with it empty.
+optional_secret() {
+  gcloud secrets versions access latest --secret "$1" --quiet 2>/dev/null \
+    || echo "warning: secret $1 has no value; requests needing it will fail" >&2
+}
+
+KROGER_CLIENT_ID="$(optional_secret kroger-client-id)"
+KROGER_CLIENT_SECRET="$(optional_secret kroger-client-secret)"
+REDCIRCLE_API_KEY="$(optional_secret redcircle-api-key)"
+export KROGER_CLIENT_ID KROGER_CLIENT_SECRET REDCIRCLE_API_KEY
+
 # The VM's environment (production or staging), set by Terraform as instance metadata.
 # dvc-version pushes to the DVC remote of the same name (.dvc/config).
 PANTRYPATH_DVC_REMOTE="$(curl -fsS -H 'Metadata-Flavor: Google' \

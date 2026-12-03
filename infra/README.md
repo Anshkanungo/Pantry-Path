@@ -7,7 +7,7 @@ infra/
 ├── modules/                  one concern each, no provider config, no state
 │   ├── project-services/     the project's APIs
 │   ├── network/              custom VPC and subnet
-│   ├── airflow-secrets/      Airflow's 4 generated secrets (Secret Manager)
+│   ├── airflow-secrets/      Airflow's 4 generated secrets and the store API keys
 │   ├── airflow-vm/           Airflow VM, its service account, persistent data disk,
 │   │   └── scripts/          daily snapshots, IAP firewall rule, startup script
 │   ├── dvc-bucket/           DVC remote bucket, one prefix per environment
