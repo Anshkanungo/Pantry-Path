@@ -22,6 +22,7 @@ module "project_services" {
     "iap.googleapis.com",                  # SSH / Airflow UI tunnel to the VM
     "oslogin.googleapis.com",              # SSH keys for OS Login (people and the deploy)
     "storage.googleapis.com",              # DVC store, pipeline data
+    "sqladmin.googleapis.com",             # the app's database (in ../../bootstrap/)
     "logging.googleapis.com",
     "monitoring.googleapis.com",
   ]
@@ -71,4 +72,19 @@ module "dvc_access" {
   prefix_writers = {
     airflow_vm_staging = { member = module.airflow_vm.service_account_member, prefix = "staging" }
   }
+}
+
+# The app: one Cloud Run service (backend API + React app). The database and its secrets
+# are in ../../bootstrap/staging/, so a destroy leaves them; this is the image repository
+# and the accounts that read them. The service itself is deployed by deploy-app.yml.
+module "app_runtime" {
+  source     = "../../modules/app-runtime"
+  project_id = var.project_id
+  region     = var.region
+  # Live mode's store API keys, the same secrets the Airflow VM reads
+  store_secret_ids = {
+    for role in ["kroger_client_id", "kroger_client_secret", "redcircle_api_key"] :
+    role => module.airflow_secrets.secret_ids[role]
+  }
+  depends_on = [module.project_services]
 }

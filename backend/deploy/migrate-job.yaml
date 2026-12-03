@@ -1,0 +1,50 @@
+# Cloud Run job that runs the database migrations (`alembic upgrade head`) as the database
+# owner, from the same image as the app. deploy.sh runs it before each new revision, so the
+# app never starts against tables older than its code. Only this job's service account can
+# read the owner's URL and the app users' passwords; the app's can't.
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: ${MIGRATE_JOB}
+  labels:
+    cloud.googleapis.com/location: ${GCP_REGION}
+spec:
+  template:
+    metadata:
+      annotations:
+        run.googleapis.com/execution-environment: gen2
+        run.googleapis.com/cloudsql-instances: ${CLOUD_SQL_INSTANCE}
+    spec:
+      taskCount: 1
+      parallelism: 1
+      template:
+        spec:
+          maxRetries: 0
+          timeoutSeconds: 600
+          serviceAccountName: ${MIGRATE_SERVICE_ACCOUNT}
+          containers:
+            - image: ${IMAGE}
+              command: ["alembic"]
+              args: ["upgrade", "head"]
+              env:
+                - name: PANTRYPATH_DB_OWNER_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: pantrypath-db-owner-url
+                      key: latest
+                # Read only by the first migration (0001), which creates pp_auth and
+                # pp_profile with these passwords; the app's URLs carry the same ones
+                - name: PANTRYPATH_DB_AUTH_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: pantrypath-db-auth-password
+                      key: latest
+                - name: PANTRYPATH_DB_PROFILE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: pantrypath-db-profile-password
+                      key: latest
+              resources:
+                limits:
+                  cpu: "1"
+                  memory: 512Mi

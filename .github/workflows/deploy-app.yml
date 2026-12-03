@@ -1,0 +1,159 @@
+name: Deploy app
+
+# Deploys the app (the backend API serving the React app: one Cloud Run service) to an
+# environment, by hand only: Actions -> Deploy app -> Run workflow, or
+#   gh workflow run deploy-app.yml --ref <branch> -f environment=staging
+#   - staging:    any branch, e.g. a PR's, to test it before merging
+#   - production: main only
+#
+#   1. infra:  `terraform apply` in infra/envs/<environment>/ (the image repository and the
+#              app's service accounts). The Airflow VM is left running or stopped, as it
+#              was. Starts the database if infra-teardown.yml stopped it.
+#   2. build:  backend/Dockerfile, pushed to Artifact Registry as app:<commit>
+#   3. deploy: backend/deploy/deploy.sh: the migrations job, a new revision, a smoke test,
+#              and traffic back to the previous revision if the smoke test fails
+#
+# The database and its secrets come from infra/bootstrap/<environment>/, applied by hand
+# once (infra/README.md). Teardown (stop or destroy) is infra-teardown.yml.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Where to deploy (production only from main)
+        type: choice
+        options:
+          - staging
+          - production
+        default: staging
+
+# One run per environment at a time across the deploy and teardown workflows, never
+# cancelled midway
+concurrency:
+  group: pantrypath-${{ inputs.environment }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write   # workload identity federation
+
+env:
+  DB_INSTANCE: pantrypath-db   # infra/modules/app-database
+
+jobs:
+  infra:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: infra/envs/${{ inputs.environment }}
+    outputs:
+      app: ${{ steps.app.outputs.json }}
+    steps:
+      # GCP refuses production logins from other branches anyway; this says why up front
+      - name: Production deploys main only
+        if: inputs.environment == 'production' && github.ref != 'refs/heads/main'
+        working-directory: .
+        run: |
+          echo "::error::Production deploys only from main (this run is on $GITHUB_REF_NAME)"
+          exit 1
+
+      - uses: actions/checkout@v7
+
+      - id: gcp
+        uses: ./.github/actions/gcp-login
+        with:
+          environment: ${{ inputs.environment }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.15.0"
+          terraform_wrapper: false   # plain stdout, for `terraform output` below
+
+      - run: terraform init -input=false
+
+      # Deploying the app doesn't start a stopped Airflow VM (deploy-data-pipeline.yml
+      # does). No state yet (never applied, or destroyed): it's created stopped.
+      - name: Keep the Airflow VM as it is
+        id: vm
+        run: |
+          running="$(terraform output -json airflow_vm 2>/dev/null | jq -r '.running // false' || echo false)"
+          if [[ "$running" == true ]]; then echo "stopped=false"; else echo "stopped=true"; fi >> "$GITHUB_OUTPUT"
+
+      - run: terraform apply -input=false -auto-approve -var stopped=${{ steps.vm.outputs.stopped }}
+
+      - id: app
+        run: echo "json=$(terraform output -json app | jq -c .)" >> "$GITHUB_OUTPUT"
+
+      - name: Start the database
+        env:
+          PROJECT: ${{ steps.gcp.outputs.project }}
+        run: |
+          policy="$(gcloud sql instances describe "$DB_INSTANCE" --project "$PROJECT" \
+            --format 'value(settings.activationPolicy)')"
+          if [[ "$policy" != ALWAYS ]]; then
+            echo "$DB_INSTANCE is $policy; starting it"
+            gcloud sql instances patch "$DB_INSTANCE" --project "$PROJECT" \
+              --activation-policy ALWAYS --quiet
+          fi
+
+  build:
+    needs: infra
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 30
+    outputs:
+      image: ${{ steps.image.outputs.name }}
+    env:
+      REPOSITORY: ${{ fromJSON(needs.infra.outputs.app).image_repository }}
+      REGION: ${{ fromJSON(needs.infra.outputs.app).region }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/gcp-login
+        with:
+          environment: ${{ inputs.environment }}
+
+      - id: image
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          echo "name=$REPOSITORY/app:$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: true
+          tags: ${{ steps.image.outputs.name }}
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,scope=app,mode=max
+
+  deploy:
+    needs: [infra, build]
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: gcp
+        uses: ./.github/actions/gcp-login
+        with:
+          environment: ${{ inputs.environment }}
+
+      - name: Deploy
+        env:
+          GCP_PROJECT_ID: ${{ steps.gcp.outputs.project }}
+          GCP_REGION: ${{ fromJSON(needs.infra.outputs.app).region }}
+          IMAGE: ${{ needs.build.outputs.image }}
+          CLOUD_SQL_INSTANCE: ${{ fromJSON(needs.infra.outputs.app).cloud_sql_instance }}
+          APP_SERVICE_ACCOUNT: ${{ fromJSON(needs.infra.outputs.app).app_service_account }}
+          MIGRATE_SERVICE_ACCOUNT: ${{ fromJSON(needs.infra.outputs.app).migrate_service_account }}
+          # Live mode, optional in demo mode: the environment's variables (Settings ->
+          # Environments -> <environment> -> Variables), empty when not set
+          MODEL_SERVER_URL: ${{ vars.MODEL_SERVER_URL }}
+          APP_USER_AGENT: ${{ vars.APP_USER_AGENT }}
+        run: bash backend/deploy/deploy.sh

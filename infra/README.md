@@ -7,16 +7,19 @@ infra/
 ├── modules/                  one concern each, no provider config, no state
 │   ├── project-services/     the project's APIs
 │   ├── network/              custom VPC and subnet
-│   ├── airflow-secrets/      Airflow's 4 generated secrets (Secret Manager)
+│   ├── airflow-secrets/      Airflow's 4 generated secrets and the store API keys
 │   ├── airflow-vm/           Airflow VM, its service account, persistent data disk,
 │   │   └── scripts/          daily snapshots, IAP firewall rule, startup script
 │   ├── dvc-bucket/           DVC remote bucket, one prefix per environment
 │   ├── dvc-access/           who may read and write it
+│   ├── app-database/         the app's Cloud SQL Postgres and its secrets
+│   ├── app-runtime/          the app's image repository and service accounts
 │   └── github-ci/            CI's login (workload identity federation) and account,
 │                             and an environment's state bucket
 ├── bootstrap/
 │   ├── production/           a Terraform root per environment, applied by hand:
-│   └── staging/              CI's login and the DVC bucket, which outlive a destroy
+│   └── staging/              CI's login, the DVC bucket and the app's database,
+│                             which outlive a destroy
 ├── envs/
 │   ├── production/           a Terraform root: backend, providers, variables, and
 │   │                         the modules wired together (main.tf). CI applies it.
@@ -46,18 +49,27 @@ All by hand, from GitHub Actions (Run workflow) or `gh`:
 gh workflow run deploy-data-pipeline.yml --ref my-branch -f environment=staging
 gh workflow run deploy-data-pipeline.yml --ref main -f environment=production
 
+# The app (backend + React app on Cloud Run, backend/README.md "Deploying"). It applies
+# envs/<environment>/ too, but leaves the Airflow VM running or stopped, as it was.
+gh workflow run deploy-app.yml --ref my-branch -f environment=staging
+
 # Save costs (confirm = the environment's name)
 gh workflow run infra-teardown.yml -f environment=staging -f action=stop -f confirm=staging
 gh workflow run infra-teardown.yml -f environment=staging -f action=destroy -f confirm=staging
 ```
 
-- **stop** stops the Airflow VM, nearly all the cost: only its disks are billed (about
-  $6 a month). The next deploy starts it and picks up where it left off. Locally:
-  `terraform apply -var stopped=true`.
+- **stop** stops the Airflow VM, nearly all the pipeline's cost: only its disks are
+  billed (about $6 a month). It also scales the app to zero and stops its Cloud SQL
+  database (only its storage is billed). The next deploys start them and pick up where
+  they left off. Locally: `terraform apply -var stopped=true` (the VM only).
 - **destroy** is `terraform destroy` of `envs/<environment>/`: everything there, including
   Airflow's database (the disk's daily snapshots outlive it, 7 days). The DVC bucket and
   its data versions stay: they're in `bootstrap/<environment>/`. The next deploy starts
-  Airflow from scratch. Running `terraform destroy` locally is the same.
+  Airflow from scratch. The app's Cloud Run service and migrations job are deleted first
+  (they aren't in Terraform's state), and its database is stopped, never deleted: it's in
+  `bootstrap/`. Running `terraform destroy` locally leaves the service and job behind,
+  and the service keeps one instance running: delete them with
+  `gcloud run services delete pantrypath-app` and `gcloud run jobs delete pantrypath-migrate`.
 
 A deploy of a staging branch also applies that branch's Terraform to staging, so infra
 changes can be tested before merging too.
@@ -65,15 +77,20 @@ changes can be tested before merging too.
 ## CI's login (bootstrap)
 
 `bootstrap/<environment>/` holds what must outlive `envs/<environment>/`: the workload
-identity pool that GitHub logs in through, `pp-github-ci` (owner of its project) and the
-DVC bucket. It's apart from `envs/` so a destroy never locks CI out or deletes data
-versions; `envs/` only grants the VM access to the bucket. GCP only accepts this
+identity pool that GitHub logs in through, `pp-github-ci` (owner of its project), the
+DVC bucket, and the app's Cloud SQL instance (`pantrypath-db`) with its Secret Manager
+secrets (database URLs and passwords, the profile encryption key). It's apart from `envs/`
+so a destroy never locks CI out or deletes data versions or users' data; `envs/` only
+grants the VM access to the bucket and the app's accounts access to the database and
+their secrets. The instance has deletion protection in Terraform and in Cloud SQL. GCP only accepts this
 repository's jobs in the GitHub environment of the same name, and production only from
 `main`. `.github/actions/gcp-login` has each environment's login values
 (`terraform output github_actions`).
 
 It changes rarely, and only by hand: `cd infra/bootstrap/<environment> && terraform apply`.
 Setting up a new environment: create the project, apply its bootstrap, then deploy.
+After the first bootstrap apply, back up the app's profile key outside the project
+(`backend/README.md`, "Deploying"): without it, saved profiles can't be decrypted.
 
 ## State
 
@@ -101,4 +118,5 @@ terraform plan
 terraform apply
 ```
 
-Useful outputs: `terraform output airflow_vm` (SSH command) and `dvc_remote`.
+Useful outputs: `terraform output airflow_vm` (SSH command), `dvc_remote` and `app`
+(what `backend/deploy/deploy.sh` needs); in `bootstrap/<env>`, `app_database`.

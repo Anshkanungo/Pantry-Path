@@ -17,9 +17,17 @@ services:
       # scripts/gcp-compose.sh sets it from the VM's metadata. Pulls still use the
       # default remote in .dvc/config.
       PANTRYPATH_DVC_REMOTE: ${PANTRYPATH_DVC_REMOTE:?run compose through scripts/gcp-compose.sh}
+      # Store API keys for the request flow, from Secret Manager via scripts/gcp-compose.sh
+      # (empty when not added yet). The VM has no .env, so these are the only source.
+      KROGER_CLIENT_ID: ${KROGER_CLIENT_ID:-}
+      KROGER_CLIENT_SECRET: ${KROGER_CLIENT_SECRET:-}
+      REDCIRCLE_API_KEY: ${REDCIRCLE_API_KEY:-}
   airflow-cli:
     environment:
       PANTRYPATH_DVC_REMOTE: ${PANTRYPATH_DVC_REMOTE:?run compose through scripts/gcp-compose.sh}
+      KROGER_CLIENT_ID: ${KROGER_CLIENT_ID:-}
+      KROGER_CLIENT_SECRET: ${KROGER_CLIENT_SECRET:-}
+      REDCIRCLE_API_KEY: ${REDCIRCLE_API_KEY:-}
 
   postgres:
     volumes:
