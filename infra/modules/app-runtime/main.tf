@@ -88,3 +88,12 @@ resource "google_secret_manager_secret_iam_member" "runtime" {
   role      = "roles/secretmanager.secretAccessor"
   member    = each.value.member
 }
+
+# The store API keys for live mode (Kroger, RedCircle), shared with the Airflow VM: the
+# secrets are in ../airflow-secrets/ and get their values by hand. Only the app reads them.
+resource "google_secret_manager_secret_iam_member" "app_store_keys" {
+  for_each  = var.store_secret_ids
+  secret_id = each.value
+  role      = "roles/secretmanager.secretAccessor"
+  member    = google_service_account.app.member
+}

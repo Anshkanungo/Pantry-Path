@@ -94,6 +94,9 @@ resource "google_secret_manager_secret_version" "airflow_jwt_secret" {
 # then re-run scripts/gcp-compose.sh up -d on the VM (containers keep the values they were
 # created with). Optional: without a version, the batch pipeline still runs and only
 # requests fail (gcp-compose.sh warns).
+#
+# The app's live mode reads the same secrets (envs/: store_secret_ids of app-runtime); its
+# next deploy picks up a new value (backend/deploy/deploy.sh).
 
 resource "google_secret_manager_secret" "store_api" {
   for_each  = toset(["kroger-client-id", "kroger-client-secret", "redcircle-api-key"])

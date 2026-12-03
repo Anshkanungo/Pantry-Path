@@ -81,5 +81,10 @@ module "app_runtime" {
   source     = "../../modules/app-runtime"
   project_id = var.project_id
   region     = var.region
+  # Live mode's store API keys, the same secrets the Airflow VM reads
+  store_secret_ids = {
+    for role in ["kroger_client_id", "kroger_client_secret", "redcircle_api_key"] :
+    role => module.airflow_secrets.secret_ids[role]
+  }
   depends_on = [module.project_services]
 }

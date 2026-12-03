@@ -152,4 +152,8 @@ jobs:
           CLOUD_SQL_INSTANCE: ${{ fromJSON(needs.infra.outputs.app).cloud_sql_instance }}
           APP_SERVICE_ACCOUNT: ${{ fromJSON(needs.infra.outputs.app).app_service_account }}
           MIGRATE_SERVICE_ACCOUNT: ${{ fromJSON(needs.infra.outputs.app).migrate_service_account }}
+          # Live mode, optional in demo mode: the environment's variables (Settings ->
+          # Environments -> <environment> -> Variables), empty when not set
+          MODEL_SERVER_URL: ${{ vars.MODEL_SERVER_URL }}
+          APP_USER_AGENT: ${{ vars.APP_USER_AGENT }}
         run: bash backend/deploy/deploy.sh

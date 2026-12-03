@@ -56,6 +56,20 @@ spec:
                 secretKeyRef:
                   name: pantrypath-profile-keys
                   key: latest
+            # Live mode (unused while PANTRYPATH_MODE is demo). The model server: its URL
+            # from the deploy (empty until set) and ID tokens minted from the app's account
+            # (which needs run.invoker on the model server's service).
+            - name: MODEL_SERVER_URL
+              value: "${MODEL_SERVER_URL}"
+            - name: MODEL_SERVER_AUTH
+              value: google
+            # Empty: the pipeline's default user agent
+            - name: APP_USER_AGENT
+              value: "${APP_USER_AGENT}"
+            # The store API keys (infra/modules/airflow-secrets), only those with a value:
+            # Cloud Run refuses a revision that references a secret with none. deploy.sh
+            # writes the entries here.
+${STORE_SECRET_ENV}
           resources:
             limits:
               cpu: "1"

@@ -9,6 +9,8 @@
 #   CLOUD_SQL_INSTANCE=<project>:<region>:<instance> \
 #   APP_SERVICE_ACCOUNT=... MIGRATE_SERVICE_ACCOUNT=... backend/deploy/deploy.sh
 #
+# Optional (live mode): MODEL_SERVER_URL, APP_USER_AGENT.
+#
 # Needs: gcloud (authenticated), envsubst, curl.
 set -euo pipefail
 : "${GCP_PROJECT_ID:?set GCP_PROJECT_ID}" "${GCP_REGION:?set GCP_REGION}" "${IMAGE:?set IMAGE}"
@@ -17,6 +19,10 @@ set -euo pipefail
 : "${MIGRATE_SERVICE_ACCOUNT:?set MIGRATE_SERVICE_ACCOUNT}"
 export APP_SERVICE="${APP_SERVICE:-pantrypath-app}"
 export MIGRATE_JOB="${MIGRATE_JOB:-pantrypath-migrate}"
+# Live mode's settings, optional while the app runs in demo mode: the model server's URL
+# and the user agent sent to Open Food Facts / Nominatim (deploy-app.yml passes the
+# environment's MODEL_SERVER_URL and APP_USER_AGENT variables)
+export MODEL_SERVER_URL="${MODEL_SERVER_URL:-}" APP_USER_AGENT="${APP_USER_AGENT:-}"
 export GCP_REGION IMAGE CLOUD_SQL_INSTANCE APP_SERVICE_ACCOUNT MIGRATE_SERVICE_ACCOUNT
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -24,9 +30,30 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 P=(--project "$GCP_PROJECT_ID" --region "$GCP_REGION")
 
+# The store API keys live mode reads (infra/modules/airflow-secrets): an env entry for each
+# secret that has a value. Cloud Run refuses a revision referencing a secret with none, and
+# the values are added by hand, so an unset key is left out with a warning.
+STORE_SECRET_ENV=""
+for pair in KROGER_CLIENT_ID=kroger-client-id KROGER_CLIENT_SECRET=kroger-client-secret \
+            REDCIRCLE_API_KEY=redcircle-api-key; do
+  var="${pair%%=*}" secret="${pair#*=}"
+  if [[ -n "$(gcloud secrets versions list "$secret" --project "$GCP_PROJECT_ID" \
+        --filter state=enabled --limit 1 --format 'value(name)' 2>/dev/null)" ]]; then
+    STORE_SECRET_ENV+="            - name: $var
+              valueFrom:
+                secretKeyRef:
+                  name: $secret
+                  key: latest
+"
+  else
+    echo "warning: secret $secret has no value; $var is left out (live mode needs it)" >&2
+  fi
+done
+export STORE_SECRET_ENV
+
 # Only these variables are filled in, so nothing else in the specs is touched
 render() {
-  envsubst '${APP_SERVICE} ${MIGRATE_JOB} ${GCP_REGION} ${IMAGE} ${CLOUD_SQL_INSTANCE} ${APP_SERVICE_ACCOUNT} ${MIGRATE_SERVICE_ACCOUNT}' \
+  envsubst '${APP_SERVICE} ${MIGRATE_JOB} ${GCP_REGION} ${IMAGE} ${CLOUD_SQL_INSTANCE} ${APP_SERVICE_ACCOUNT} ${MIGRATE_SERVICE_ACCOUNT} ${MODEL_SERVER_URL} ${APP_USER_AGENT} ${STORE_SECRET_ENV}' \
     < "$here/$1" > "$tmp/$1"
 }
 
