@@ -6,7 +6,7 @@ GCP infrastructure for Pantry Path, in the usual modules + environments layout:
 infra/
 ├── modules/                  one concern each, no provider config, no state
 │   ├── project-services/     the project's APIs
-│   ├── network/              custom VPC and subnet
+│   ├── network/              custom VPC and subnet, Cloud NAT with the app's static egress IP
 │   ├── airflow-secrets/      Airflow's 4 generated secrets and the store API keys
 │   ├── airflow-vm/           Airflow VM, its service account, persistent data disk,
 │   │   └── scripts/          daily snapshots, IAP firewall rule, startup script

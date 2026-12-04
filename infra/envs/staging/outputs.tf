@@ -25,5 +25,11 @@ output "dvc_remote" {
 }
 
 output "app" {
-  value = module.app_runtime.deploy
+  description = "What backend/deploy/deploy.sh needs (deploy-app.yml reads it)"
+  value = merge(module.app_runtime.deploy, {
+    # Direct VPC egress: the app's outgoing traffic leaves from module.network's static IP
+    vpc_network    = module.network.network_name
+    vpc_subnetwork = module.network.subnetwork_name
+    egress_ip      = module.network.egress_ip
+  })
 }

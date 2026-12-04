@@ -26,6 +26,10 @@ spec:
         run.googleapis.com/execution-environment: gen2
         # A Unix socket at /cloudsql/<connection name>, which the database URLs use
         run.googleapis.com/cloudsql-instances: ${CLOUD_SQL_INSTANCE}
+        # All outgoing traffic through the VPC, out of its Cloud NAT's static IP
+        # (infra/modules/network): Kroger's API refuses Cloud Run's shared addresses
+        run.googleapis.com/network-interfaces: '[{"network":"${VPC_NETWORK}","subnetwork":"${VPC_SUBNETWORK}"}]'
+        run.googleapis.com/vpc-access-egress: all-traffic
     spec:
       containerConcurrency: 40
       timeoutSeconds: 300            # searches are polled (GET /api/jobs/{id}), not held open
