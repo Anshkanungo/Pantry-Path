@@ -71,11 +71,11 @@ def test_pushes_to_the_configured_remote(repo_cfg, alerts, tmp_path_factory):
     storage = tmp_path_factory.mktemp("remote")
     other = tmp_path_factory.mktemp("other")
     dvc("remote", "add", "-d", "other", str(other), cwd=repo_cfg.home)
-    dvc("remote", "add", "pantrypath-gcs", str(storage), cwd=repo_cfg.home)
+    dvc("remote", "add", "production", str(storage), cwd=repo_cfg.home)
 
     result = versioning.run(repo_cfg)
 
-    assert result["pushed"] is True and result["remote"] == "pantrypath-gcs"
+    assert result["pushed"] is True and result["remote"] == "production"
     assert any(p.is_file() for p in storage.rglob("*"))
     assert not any(other.rglob("*"))
     assert alerts == []
@@ -87,21 +87,22 @@ def test_push_works_when_git_ignores_the_data_folder(repo_cfg, alerts, tmp_path_
     # not exist as an output or a stage name in 'dvc.yaml'". Naming the .dvc files works.
     (repo_cfg.home / ".gitignore").write_text("data/processed/*\n!data/processed/*.dvc\n")
     storage = tmp_path_factory.mktemp("remote")
-    dvc("remote", "add", "-d", "pantrypath-gcs", str(storage), cwd=repo_cfg.home)
+    dvc("remote", "add", "-d", "production", str(storage), cwd=repo_cfg.home)
 
     assert versioning.run(repo_cfg)["pushed"] is True
     assert any(p.is_file() for p in storage.rglob("*"))
 
 
 def test_read_only_clone_skips_the_push_with_a_warning(repo_cfg, alerts, monkeypatch):
-    # A grader's clone: our public GCS remote is configured, but no write credentials
+    # A clone without write credentials for the production bucket
     monkeypatch.setattr(versioning, "has_write_credentials", lambda settings, remote: False)
-    dvc("remote", "add", "-d", "pantrypath-gcs", "gs://pantry-path-dvc/dvcstore",
+    dvc("remote", "add", "-d", "production",
+        "gs://arched-catwalk-516022-d2-dvc/production/dvcstore",
         cwd=repo_cfg.home)
 
     result = versioning.run(repo_cfg)
 
-    assert result["pushed"] is False and result["remote"] == "pantrypath-gcs"
+    assert result["pushed"] is False and result["remote"] == "production"
     assert result["changed_pointers"]  # still versioned locally
     assert [a[0] for a in alerts] == ["DVC push skipped: read-only"]
 
@@ -149,7 +150,7 @@ def test_dvc_errors_become_pipeline_errors(cfg, alerts, monkeypatch):
 
 def test_pull_llm_cache_restores_the_saved_replies(repo_cfg, alerts, tmp_path_factory):
     storage = tmp_path_factory.mktemp("remote")
-    dvc("remote", "add", "-d", "pantrypath-gcs", str(storage), cwd=repo_cfg.home)
+    dvc("remote", "add", "-d", "production", str(storage), cwd=repo_cfg.home)
     versioning.run(repo_cfg)  # version + push the replies, as the owner's run does
     cache = repo_cfg.path("data/processed/llm_cache")
     for reply in cache.iterdir():
@@ -216,20 +217,20 @@ def test_on_gce(outcome, expected, monkeypatch):
 
 def test_env_var_picks_the_push_remote(repo_cfg, alerts, tmp_path_factory, monkeypatch):
     configured = tmp_path_factory.mktemp("configured")
-    production = tmp_path_factory.mktemp("production")
-    dvc("remote", "add", "pantrypath-gcs", str(configured), cwd=repo_cfg.home)
-    dvc("remote", "add", "production", str(production), cwd=repo_cfg.home)
-    monkeypatch.setenv("PANTRYPATH_DVC_REMOTE", "production")
+    chosen = tmp_path_factory.mktemp("chosen")
+    dvc("remote", "add", "production", str(configured), cwd=repo_cfg.home)
+    dvc("remote", "add", "elsewhere", str(chosen), cwd=repo_cfg.home)
+    monkeypatch.setenv("PANTRYPATH_DVC_REMOTE", "elsewhere")
 
     result = versioning.run(repo_cfg)
 
-    assert result["pushed"] is True and result["remote"] == "production"
-    assert any(p.is_file() for p in production.rglob("*"))
+    assert result["pushed"] is True and result["remote"] == "elsewhere"
+    assert any(p.is_file() for p in chosen.rglob("*"))
     assert not any(configured.rglob("*"))
 
 
 def test_env_var_naming_an_unknown_remote_fails(repo_cfg, alerts, monkeypatch):
-    dvc("remote", "add", "-d", "pantrypath-gcs", "/tmp/unused-store", cwd=repo_cfg.home)
+    dvc("remote", "add", "-d", "production", "/tmp/unused-store", cwd=repo_cfg.home)
     monkeypatch.setenv("PANTRYPATH_DVC_REMOTE", "prodution")
     with pytest.raises(PipelineError, match="prodution"):
         versioning.run(repo_cfg)

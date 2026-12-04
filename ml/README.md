@@ -48,7 +48,7 @@ Python 3.12, from the repo root:
 cd ml
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt -e ../shared -e ../data-pipeline -e .
-# the dish catalog (public DVC remote, no credentials)
+# the dish catalog (production's private DVC bucket: gcloud auth application-default login first)
 (cd .. && dvc pull data-pipeline/data/processed/dish_profiles.json.dvc \
                    data-pipeline/data/processed/pantrypath.sqlite.dvc)
 ollama pull qwen3:4b-q4_K_M        # a local model server (tests don't need one)

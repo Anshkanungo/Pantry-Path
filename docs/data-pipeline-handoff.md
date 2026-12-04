@@ -60,7 +60,7 @@ Not data products, but useful:
 
 **Never stored anywhere:** Kroger data. Kroger's API terms forbid keeping copies, so it lives in memory during a request only (15-minute cache).
 
-**Getting the data:** run the Airflow DAG `build_reference_data` (`data-pipeline/README.md` section 1), which builds everything and fetches the saved LLM replies itself. Or, in a Python environment with `data-pipeline/requirements.txt` installed (it includes DVC), run `dvc pull` from the repo root. DVC pulls from the public-read bucket `gs://pantry-path-dvc` (GCP project `pantry-path`) over plain HTTPS, so no Google login is needed; it takes a few seconds. Only the pipeline's service account can push.
+**Getting the data:** run the Airflow DAG `build_reference_data` (`data-pipeline/README.md` section 1), which builds everything and fetches the saved LLM replies itself. Or, in a Python environment with `data-pipeline/requirements.txt` installed (it includes DVC), run `dvc pull` from the repo root. DVC pulls from production's private bucket `gs://arched-catwalk-516022-d2-dvc` (its only remote), so you need a Google login that can read it (`gcloud auth application-default login`); it takes a few seconds. Only the production Airflow VM's service account pushes.
 
 ## 4. The request flow
 

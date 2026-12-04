@@ -261,9 +261,10 @@ alerts:
 
 # Data versioning
 dvc:
-  # Where dvc-version pushes. PANTRYPATH_DVC_REMOTE overrides it: each Airflow VM sets
-  # its environment, "production" or "staging" (scripts/gcp-compose.sh). Pulls use the default remote in .dvc/config.
-  remote: pantrypath-gcs
+  # The only DVC remote: production's private bucket (.dvc/config), for pulls and pushes.
+  # PANTRYPATH_DVC_REMOTE overrides it; the Airflow VM sets it to its environment
+  # (scripts/gcp-compose.sh), and only "production" exists.
+  remote: production
   push: true
   tracked:
     - data/processed/off_products.parquet

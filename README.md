@@ -80,8 +80,9 @@ Prerequisites: Python 3.12, Node.js 20+ and Git. For live mode, also Ollama for 
    ```sh
    ollama pull qwen3:4b-q4_K_M
    ```
-6. Live mode only: get the versioned datasets (the DVC remote is public, so no login is needed):
+6. Live mode only: get the versioned datasets. The DVC remote is production's private bucket, so log in first with a Google account that can read it:
    ```sh
+   gcloud auth application-default login
    dvc pull
    ```
 

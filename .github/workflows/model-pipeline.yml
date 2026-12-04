@@ -106,7 +106,7 @@ jobs:
           cache-dependency-path: ml/requirements.txt
       - name: Install dependencies
         run: pip install -r requirements.txt -e ../shared -e ../data-pipeline -e .
-      - name: Pull the dish catalog (public DVC remote)
+      - name: Pull the dish catalog (production DVC remote; fails without read access to its private bucket)
         working-directory: .
         run: |
           dvc pull data-pipeline/data/processed/dish_profiles.json.dvc \
@@ -249,7 +249,7 @@ jobs:
         run: pip install -r requirements.txt -e ../shared -e ../data-pipeline -e .
       # The smoke test resolves A1 dishes against the catalog; pulled before the deploy so a
       # failed pull stops the release before anything changes
-      - name: Pull the dish catalog (public DVC remote)
+      - name: Pull the dish catalog (production DVC remote; fails without read access to its private bucket)
         working-directory: .
         run: |
           dvc pull data-pipeline/data/processed/dish_profiles.json.dvc \

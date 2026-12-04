@@ -195,14 +195,10 @@ data-pipeline/
 
 - **Tracked by DVC:** `off_products.parquet`, `dish_profiles.json`, `pantrypath.sqlite`, `llm_cache/`. The `dvc_version` task runs `dvc add` + `dvc push`; Git holds the small `.dvc` pointer files. The DAG never commits: review and commit the pointers yourself, so every data version sits next to the code that produced it.
 - **Not versioned:** the raw downloads (re-downloadable; Food.com's license is unverified, so it isn't redistributed) and `data/interim/` (rebuilt from raw).
-- **Remotes** (in `.dvc/config`), both pointing at the same bucket `gs://pantry-path-dvc` (GCP project `pantry-path`, us-east1):
-  - `pantrypath-public`, `https://storage.googleapis.com/pantry-path-dvc/dvcstore`: the default. Anyone can `dvc pull` over plain HTTPS with no Google login. A `gs://` pull without credentials stalls, which is why this remote exists.
-  - `pantrypath-gcs`, `gs://pantry-path-dvc/dvcstore`: for pushing. Only the service account `pantrypath-dvc@pantry-path.iam.gserviceaccount.com` can write. The owner's machine points DVC at its key (kept outside the repo) and makes this remote the local default:
-    ```bash
-    dvc remote modify --local pantrypath-gcs credentialpath ~/.config/gcp-keys/pantrypath-dvc.json
-    dvc remote default --local pantrypath-gcs
-    ```
-    The key folder is mounted into the Airflow containers at the same path, so the DAG's `dvc_version` step pushes with the same settings. Clones without the key skip the push with a warning. A $5 budget alert guards the bucket's cost (expected ~$0).
+- **One remote** (in `.dvc/config`): `production`, `gs://arched-catwalk-516022-d2-dvc/production/dvcstore`, the private bucket in the production GCP project (`infra/bootstrap/production/`). It's used for every pull and push.
+  - The production Airflow VM reads the whole bucket and writes under `production/` with its own service account (`infra/modules/dvc-access`), so its DAG pulls and pushes with no key.
+  - On your machine, `gcloud auth application-default login` with a Google account that can read the bucket, then `dvc pull`. Without access, DVC commands fail: there is no public copy any more.
+  - The earlier public bucket (`gs://pantry-path-dvc`) and its version history are no longer used. The versions the committed `.dvc` files point at were already in this bucket, so nothing current was lost.
 - **Comparing versions:** `dvc metrics show` and `dvc metrics diff HEAD~1` compare `reports/stats.json` between commits (row counts, null rates, cuisine counts...).
 - **Pinned environment:** `requirements.txt` is generated from `requirements.in` with exact versions for every platform (`uv pip compile requirements.in --universal --python-version 3.12 -o requirements.txt`). The Docker image is pinned to Airflow 3.3.2 / Python 3.12.
 - **Deterministic LLM step:**
@@ -290,13 +286,13 @@ Tests cover every step: edge cases such as missing values, HTML entities, Unicod
 | 2 | Modular, reusable code | `src/pantrypath_pipeline/`: one module per step behind one CLI (`cli.py`); `shared/pantrypath_core` reused by the backend; every setting in `config/pipeline.yaml` | Each step runs alone: `python -m pantrypath_pipeline <step>` |
 | 3 | Airflow orchestration | `dags/build_reference_data.py` (weekly, two parallel branches, dynamic task mapping, retries with backoff, timeouts, failure alerts); `dags/serve_request.py` | Full runs green on 2026-10-25 (270/270 tasks) |
 | 4 | Tracking and logging | `logs/pipeline.log`, Airflow task logs, a JSON summary per step (XCom), the `notify` step | Section 9 |
-| 5 | DVC | `.dvc/config` (public bucket `gs://pantry-path-dvc`), `data/processed/*.dvc`, `dvc.yaml` metrics, the `dvc_version` step | `dvc pull` works anonymously; `dvc metrics diff` compares runs |
+| 5 | DVC | `.dvc/config` (one remote: production's private bucket), `data/processed/*.dvc`, `dvc.yaml` metrics, the `dvc_version` step | `dvc pull` works anonymously; `dvc metrics diff` compares runs |
 | 6 | Flow optimization (Gantt) | `reports/gantt_*.svg`, `reports/gantt_summary.md` | 11.2 → 4.6 min (−59%), section 8 |
 | 7 | Schema and statistics | `validate/expectations.py` (Great Expectations suites), `reports/ge/`, `validate/stats.py` → `reports/stats.json` | OFF: 12 checks; catalog: 20 checks |
 | 8 | Anomalies and alerts | Critical/warning checks, `reports/outliers.json`, `reports/drift.json`, `alerts.py` (log + email) | 94 outliers flagged as warnings; drift OK; alert emails tested on 2026-10-26 (an anomaly and a failure) |
 | 9 | Bias (data slicing) | `bias.py` (Fairlearn `MetricFrame`), [`reports/bias_report.md`](reports/bias_report.md), held-out evaluation (section 7) | Cuisine quotas; unknown rate 77% → 0.6% with ingredient-text fallback; held-out catalog recall 89.8%; limits stated |
 | 10 | Tests | `tests/` + `shared/tests/` (25 files, 734 tests), CI workflow | Missing values, edge cases, anomalies, synthetic API responses, held-out splits |
-| 11 | Reproducibility | Pinned `requirements.txt`, Docker image, public DVC remote, saved LLM replies pulled by the DAG (section 1) | A fresh clone run through Airflow with no keys rebuilt the identical catalog |
+| 11 | Reproducibility | Pinned `requirements.txt`, Docker image, one DVC remote (production's private bucket), saved LLM replies pulled by the DAG (section 1) | A fresh clone run through Airflow with no keys rebuilt the identical catalog |
 | 12 | Error handling | `errors.py`, retries (tenacity + Airflow), download integrity checks, fallback to the last snapshot, per-dish LLM failure isolation | Messages say what to check next |
 
 The assignment's example layout (`Data-Pipeline/` with `dags/`, `data/`, `scripts/`, `tests/`, `logs/`, `dvc.yaml`, `README.md`) maps one-to-one onto `data-pipeline/`. Data acquisition lives in `acquire/` (dependencies in `requirements.txt`), and preprocessing in `preprocess/`, `refine.py` and `catalog_build.py`.
