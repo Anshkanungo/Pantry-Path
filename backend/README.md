@@ -207,11 +207,11 @@ Tests that need Postgres fail, saying how to start it, when none answers at `PAN
 
 ## Deploying (Cloud Run)
 
-The app runs on GCP as **one Cloud Run service**, `pantrypath-app`: this backend serving the built React app. One origin keeps the login cookie (`SameSite=Lax`) and the service worker working, and the frontend calls the relative `/api`. It runs in **demo mode** for now.
+The app runs on GCP as **one Cloud Run service**, `pantrypath-app`: this backend serving the built React app. One origin keeps the login cookie (`SameSite=Lax`) and the service worker working, and the frontend calls the relative `/api`. One image serves both modes; the GitHub environment's `APP_MODE` variable (`demo` when not set, or `live`) picks one at deploy time.
 
 | Piece | Where | Made by |
 |---|---|---|
-| Image: `frontend/` built with Node, then this backend (`Dockerfile`, context the repo root) | Artifact Registry `pantrypath-app`, tagged with the commit | `deploy-app.yml` |
+| Image: `frontend/` built with Node, then this backend with live mode's packages and data (`Dockerfile`, context the repo root; the build job `dvc pull`s the catalog, the allergen snapshot and the saved LLM replies first) | Artifact Registry `pantrypath-app`, tagged with the commit | `deploy-app.yml` |
 | Service `pantrypath-app`: exactly 1 instance, always on, CPU always allocated (`deploy/service.yaml`) | Cloud Run, us-east1, public | `deploy/deploy.sh` |
 | Migrations job `pantrypath-migrate`: `alembic upgrade head` as the owner (`deploy/migrate-job.yaml`) | Cloud Run job, run before each new revision | `deploy/deploy.sh` |
 | Postgres 18, `db-g1-small`, daily backups, point-in-time recovery | Cloud SQL `pantrypath-db`, reached over the `/cloudsql` socket | `infra/bootstrap/<environment>/` (`modules/app-database`): outlives a destroy |
@@ -235,12 +235,12 @@ gh workflow run deploy-app.yml --ref <branch> -f environment=staging
 
 It applies `infra/envs/<environment>/` (leaving the Airflow VM running or stopped, as it was), starts the database if it was stopped, builds and pushes the image, runs the migrations, deploys a new revision and smoke-tests it (`/api/health`, `/api/config`, the app's page). A failed smoke test sends traffic back to the previous revision; migrations aren't undone, so keep them backward compatible. The service's URL is in the run's log and in `gcloud run services describe pantrypath-app --region us-east1`.
 
-**Live-mode settings** are wired into the service but unused while it runs in demo mode:
+**Live-mode settings** (unused in demo mode):
 
 - The store API keys come from Secret Manager. Add a value by hand (`printf '%s' "$KEY" | gcloud secrets versions add kroger-client-id --data-file=- --project <project>`). The deploy includes only the keys that have a value and warns about the rest, so it works before they're added.
 - `MODEL_SERVER_URL` and `APP_USER_AGENT` come from the GitHub environment's variables of the same names (empty when not set). `MODEL_SERVER_AUTH=google` makes the app mint ID tokens from its own account, which needs `roles/run.invoker` on the model server's service. The model server isn't in Terraform (`ml/serving/`), so grant it once by hand: `gcloud run services add-iam-policy-binding <model service> --member serviceAccount:<app_service_account> --role roles/run.invoker --region <region> --project <model project>`.
 
-Live mode on Cloud Run also needs an image with the live packages and the DVC data (this `Dockerfile` builds demo only) before `PANTRYPATH_MODE` can be `live`.
+To run live: set `APP_MODE=live` (and `MODEL_SERVER_URL`) on the GitHub environment, then deploy. Without a reachable model server the app starts, but every chat message fails with the model server's error.
 
 **Stop and destroy**: `infra-teardown.yml` (`infra/README.md`). Stop scales the app to zero and stops the database; destroy deletes the service and the job, and leaves the database stopped, with its data. The next deploy brings either back.
 

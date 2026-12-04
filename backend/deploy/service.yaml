@@ -36,8 +36,9 @@ spec:
             - name: http1
               containerPort: 8080
           env:
+            # demo or live, from the deploy (APP_MODE; demo when not set)
             - name: PANTRYPATH_MODE
-              value: demo
+              value: "${APP_MODE}"
             - name: PANTRYPATH_SECURE_COOKIES   # served over HTTPS only
               value: "true"
             # From infra/modules/app-database (in infra/bootstrap/<environment>/)
@@ -56,7 +57,7 @@ spec:
                 secretKeyRef:
                   name: pantrypath-profile-keys
                   key: latest
-            # Live mode (unused while PANTRYPATH_MODE is demo). The model server: its URL
+            # Live mode (unused in demo mode). The model server: its URL
             # from the deploy (empty until set) and ID tokens minted from the app's account
             # (which needs run.invoker on the model server's service).
             - name: MODEL_SERVER_URL
@@ -73,7 +74,9 @@ ${STORE_SECRET_ENV}
           resources:
             limits:
               cpu: "1"
-              memory: 1Gi
+              # Live mode: the champion's clients, the allergen snapshot and the model
+              # reply caches, which Cloud Run keeps in memory
+              memory: 2Gi
           # /api/health answers only once startup has connected to both database users,
           # so a wrong URL or a stopped database fails the revision instead of serving
           startupProbe:
