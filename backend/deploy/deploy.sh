@@ -9,7 +9,8 @@
 #   CLOUD_SQL_INSTANCE=<project>:<region>:<instance> \
 #   APP_SERVICE_ACCOUNT=... MIGRATE_SERVICE_ACCOUNT=... backend/deploy/deploy.sh
 #
-# Optional (live mode): MODEL_SERVER_URL, APP_USER_AGENT.
+# Optional: APP_MODE (demo or live, default demo); for live mode MODEL_SERVER_URL,
+# APP_USER_AGENT.
 #
 # Needs: gcloud (authenticated), envsubst, curl.
 set -euo pipefail
@@ -23,6 +24,9 @@ export MIGRATE_JOB="${MIGRATE_JOB:-pantrypath-migrate}"
 # and the user agent sent to Open Food Facts / Nominatim (deploy-app.yml passes the
 # environment's MODEL_SERVER_URL and APP_USER_AGENT variables)
 export MODEL_SERVER_URL="${MODEL_SERVER_URL:-}" APP_USER_AGENT="${APP_USER_AGENT:-}"
+# demo or live (deploy-app.yml passes the environment's APP_MODE variable)
+export APP_MODE="${APP_MODE:-demo}"
+[[ "$APP_MODE" == demo || "$APP_MODE" == live ]] || { echo "APP_MODE must be demo or live, not '$APP_MODE'" >&2; exit 1; }
 export GCP_REGION IMAGE CLOUD_SQL_INSTANCE APP_SERVICE_ACCOUNT MIGRATE_SERVICE_ACCOUNT
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -53,7 +57,7 @@ export STORE_SECRET_ENV
 
 # Only these variables are filled in, so nothing else in the specs is touched
 render() {
-  envsubst '${APP_SERVICE} ${MIGRATE_JOB} ${GCP_REGION} ${IMAGE} ${CLOUD_SQL_INSTANCE} ${APP_SERVICE_ACCOUNT} ${MIGRATE_SERVICE_ACCOUNT} ${MODEL_SERVER_URL} ${APP_USER_AGENT} ${STORE_SECRET_ENV}' \
+  envsubst '${APP_SERVICE} ${MIGRATE_JOB} ${GCP_REGION} ${IMAGE} ${CLOUD_SQL_INSTANCE} ${APP_SERVICE_ACCOUNT} ${MIGRATE_SERVICE_ACCOUNT} ${MODEL_SERVER_URL} ${APP_USER_AGENT} ${STORE_SECRET_ENV} ${APP_MODE}' \
     < "$here/$1" > "$tmp/$1"
 }
 

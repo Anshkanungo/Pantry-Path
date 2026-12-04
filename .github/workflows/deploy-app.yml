@@ -115,6 +115,18 @@ jobs:
         with:
           environment: ${{ inputs.environment }}
 
+      # Live mode's data goes into the image: the dish catalog, the allergen snapshot and
+      # the saved LLM replies, from the DVC remote (production's private bucket, read with
+      # the login above). The image build fails without them.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Pull the live-mode data (DVC)
+        working-directory: data-pipeline/data/processed
+        run: |
+          pip install "dvc==3.67.1" "dvc-gs==3.1.0"
+          dvc pull dish_profiles.json.dvc pantrypath.sqlite.dvc off_products.parquet.dvc llm_cache.dvc
+
       - id: image
         run: |
           gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
@@ -156,4 +168,5 @@ jobs:
           # Environments -> <environment> -> Variables), empty when not set
           MODEL_SERVER_URL: ${{ vars.MODEL_SERVER_URL }}
           APP_USER_AGENT: ${{ vars.APP_USER_AGENT }}
+          APP_MODE: ${{ vars.APP_MODE }}   # demo (default) or live
         run: bash backend/deploy/deploy.sh

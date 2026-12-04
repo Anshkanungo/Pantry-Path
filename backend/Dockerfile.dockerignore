@@ -4,8 +4,21 @@
 !shared/pantrypath_core/
 !shared/pyproject.toml
 !backend/
-!ml/configs/
 !frontend/
+!ml/requirements.txt
+!ml/pyproject.toml
+!ml/src/
+!ml/configs/
+!ml/prompts/
+!ml/registry/
+!data-pipeline/pyproject.toml
+!data-pipeline/src/
+!data-pipeline/config/
+!data-pipeline/prompts/
+!data-pipeline/data/processed/dish_profiles.json
+!data-pipeline/data/processed/pantrypath.sqlite
+!data-pipeline/data/processed/off_products.parquet
+!data-pipeline/data/processed/llm_cache/
 
 **/.venv
 **/__pycache__
@@ -13,6 +26,7 @@
 **/.ruff_cache
 **/.DS_Store
 **/node_modules
+**/*.egg-info
 frontend/dist
 backend/tests
 backend/data

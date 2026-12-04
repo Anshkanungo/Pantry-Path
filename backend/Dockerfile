@@ -1,10 +1,13 @@
 # The Pantry Path app: the backend API, serving the built React app on the same origin
-# (one Cloud Run service; backend/deploy/). Demo mode: no model server, store keys or DVC
-# data. The build context is the repo root, since the backend reads shared/ and ml/configs/:
+# (one Cloud Run service; backend/deploy/). One image for both modes: PANTRYPATH_MODE picks
+# demo (the default) or live at run time. Live mode's packages (requirements-live.txt) and
+# its data are in the image; the model server and the store keys come from the service's
+# environment. The build context is the repo root, and the DVC data must be pulled first:
+#   dvc pull data-pipeline/data/processed/{dish_profiles.json,pantrypath.sqlite,off_products.parquet,llm_cache}.dvc
 #   docker build -f backend/Dockerfile -t pantrypath-app .
 #
-# Inside the image the repo's layout is kept under /app (app/settings.py finds the repo
-# root, frontend/dist and ml/configs from backend/'s location).
+# Inside the image the repo's layout is kept under /app, so every package finds its files
+# from its own location (app/settings.py, pantrypath_pipeline.config, pantrypath_ml.config).
 
 # ---- The React app: static files only, the API is the relative path /api ----
 FROM node:22-bookworm-slim AS frontend
@@ -23,18 +26,39 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PANTRYPATH_MODE=demo
 WORKDIR /app
 
-# Dependencies first, so a code change doesn't reinstall them
-COPY shared/ shared/
-COPY backend/requirements.txt backend/
-RUN cd backend && pip install -r requirements.txt   # its -e ../shared is relative to here
+# Dependencies first, so a code change doesn't reinstall them: the pinned set of the model
+# and pipeline packages (a superset of demo mode's requirements.txt)
+COPY ml/requirements.txt ml/
+RUN pip install -r ml/requirements.txt
 
-# What demo mode reads outside backend/: A3's substitutes table and answer warnings
+# The local packages, editable like requirements-live.txt installs them (it adds psycopg)
+COPY shared/ shared/
+COPY data-pipeline/pyproject.toml data-pipeline/
+COPY data-pipeline/src/ data-pipeline/src/
+COPY ml/pyproject.toml ml/
+COPY ml/src/ ml/src/
+COPY backend/requirements-live.txt backend/
+RUN cd backend && pip install -r requirements-live.txt   # its -e paths are relative to here
+
+# What the packages read at run time. Live mode: the pipeline's config, prompt and data
+# (dish catalog, allergen snapshot, saved LLM replies) and the champion's configs, prompts
+# and record. Demo mode reads ml/configs only.
+COPY data-pipeline/config/ data-pipeline/config/
+COPY data-pipeline/prompts/ data-pipeline/prompts/
+COPY data-pipeline/data/processed/dish_profiles.json data-pipeline/data/processed/pantrypath.sqlite data-pipeline/data/processed/off_products.parquet data-pipeline/data/processed/
+COPY data-pipeline/data/processed/llm_cache/ data-pipeline/data/processed/llm_cache/
 COPY ml/configs/ ml/configs/
+COPY ml/prompts/ ml/prompts/
+COPY ml/registry/ ml/registry/
 COPY backend/ backend/
 COPY --from=frontend /src/frontend/dist frontend/dist
 
-# No root at run time. Nothing is written to disk: chats and results live in memory.
-RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin pantrypath
+# No root at run time. Chats and results live in memory; the only writes are the model
+# reply caches (ml/cache/, the pipeline's llm_cache/), which Cloud Run keeps in memory and
+# drops with the instance. Kroger data is never written (A3's replies aren't cached).
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin pantrypath \
+    && mkdir -p ml/cache \
+    && chown -R pantrypath ml/cache data-pipeline/data/processed/llm_cache
 USER pantrypath
 WORKDIR /app/backend
 
