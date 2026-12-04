@@ -7,7 +7,8 @@
 #
 #   GCP_PROJECT_ID=... GCP_REGION=us-east1 IMAGE=<region>-docker.pkg.dev/.../app:<tag> \
 #   CLOUD_SQL_INSTANCE=<project>:<region>:<instance> \
-#   APP_SERVICE_ACCOUNT=... MIGRATE_SERVICE_ACCOUNT=... backend/deploy/deploy.sh
+#   APP_SERVICE_ACCOUNT=... MIGRATE_SERVICE_ACCOUNT=... VPC_NETWORK=... VPC_SUBNETWORK=... \
+#   backend/deploy/deploy.sh
 #
 # Optional: APP_MODE (demo or live, default demo); for live mode MODEL_SERVER_URL,
 # APP_USER_AGENT.
@@ -18,6 +19,7 @@ set -euo pipefail
 : "${CLOUD_SQL_INSTANCE:?set CLOUD_SQL_INSTANCE (project:region:instance)}"
 : "${APP_SERVICE_ACCOUNT:?set APP_SERVICE_ACCOUNT}"
 : "${MIGRATE_SERVICE_ACCOUNT:?set MIGRATE_SERVICE_ACCOUNT}"
+: "${VPC_NETWORK:?set VPC_NETWORK}" "${VPC_SUBNETWORK:?set VPC_SUBNETWORK}"
 export APP_SERVICE="${APP_SERVICE:-pantrypath-app}"
 export MIGRATE_JOB="${MIGRATE_JOB:-pantrypath-migrate}"
 # Live mode's settings, optional while the app runs in demo mode: the model server's URL
@@ -28,6 +30,7 @@ export MODEL_SERVER_URL="${MODEL_SERVER_URL:-}" APP_USER_AGENT="${APP_USER_AGENT
 export APP_MODE="${APP_MODE:-demo}"
 [[ "$APP_MODE" == demo || "$APP_MODE" == live ]] || { echo "APP_MODE must be demo or live, not '$APP_MODE'" >&2; exit 1; }
 export GCP_REGION IMAGE CLOUD_SQL_INSTANCE APP_SERVICE_ACCOUNT MIGRATE_SERVICE_ACCOUNT
+export VPC_NETWORK VPC_SUBNETWORK
 
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"
@@ -57,7 +60,7 @@ export STORE_SECRET_ENV
 
 # Only these variables are filled in, so nothing else in the specs is touched
 render() {
-  envsubst '${APP_SERVICE} ${MIGRATE_JOB} ${GCP_REGION} ${IMAGE} ${CLOUD_SQL_INSTANCE} ${APP_SERVICE_ACCOUNT} ${MIGRATE_SERVICE_ACCOUNT} ${MODEL_SERVER_URL} ${APP_USER_AGENT} ${STORE_SECRET_ENV} ${APP_MODE}' \
+  envsubst '${APP_SERVICE} ${MIGRATE_JOB} ${GCP_REGION} ${IMAGE} ${CLOUD_SQL_INSTANCE} ${APP_SERVICE_ACCOUNT} ${MIGRATE_SERVICE_ACCOUNT} ${MODEL_SERVER_URL} ${APP_USER_AGENT} ${STORE_SECRET_ENV} ${APP_MODE} ${VPC_NETWORK} ${VPC_SUBNETWORK}' \
     < "$here/$1" > "$tmp/$1"
 }
 

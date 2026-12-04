@@ -164,6 +164,8 @@ jobs:
           CLOUD_SQL_INSTANCE: ${{ fromJSON(needs.infra.outputs.app).cloud_sql_instance }}
           APP_SERVICE_ACCOUNT: ${{ fromJSON(needs.infra.outputs.app).app_service_account }}
           MIGRATE_SERVICE_ACCOUNT: ${{ fromJSON(needs.infra.outputs.app).migrate_service_account }}
+          VPC_NETWORK: ${{ fromJSON(needs.infra.outputs.app).vpc_network }}
+          VPC_SUBNETWORK: ${{ fromJSON(needs.infra.outputs.app).vpc_subnetwork }}
           # Live mode, optional in demo mode: the environment's variables (Settings ->
           # Environments -> <environment> -> Variables), empty when not set
           MODEL_SERVER_URL: ${{ vars.MODEL_SERVER_URL }}
