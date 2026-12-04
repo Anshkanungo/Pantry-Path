@@ -38,7 +38,7 @@ Demo results are validated against the `result.json` contract, so the frontend s
 ```bash
 pip install -r requirements-live.txt     # the model and pipeline packages
 gcloud auth application-default login    # once: the DVC bucket is private
-(cd .. && dvc pull -r production)        # dish catalog + allergen snapshot
+(cd .. && dvc pull)                      # dish catalog + allergen snapshot
 ollama pull qwen3:4b-q4_K_M && ollama serve
 PANTRYPATH_MODE=live uvicorn app.main:app
 ```

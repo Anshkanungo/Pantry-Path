@@ -5,9 +5,9 @@ pointer file next to each output, and a person reviews and commits those with gi
 every data version is tied to a code version. Without a DVC remote the data is still
 versioned in the local DVC cache; the step warns (and alerts) instead of failing.
 
-The push goes to PANTRYPATH_DVC_REMOTE when it's set (each Airflow VM sets its
-environment, "production" or "staging"), else to dvc.remote in config/pipeline.yaml.
-Pulls use the repo's default remote.
+The repo has one DVC remote, "production": production's private bucket, for pulls and
+pushes. The push goes to PANTRYPATH_DVC_REMOTE when it's set (the Airflow VM sets its
+environment), else to dvc.remote in config/pipeline.yaml. Both name that remote.
 """
 
 import logging
@@ -168,8 +168,9 @@ def run_pull_llm_cache(cfg: Config, **_: Any) -> dict:
 
     The catalog's LLM step ran once (Claude Opus 5.5, 2026-10-24); every later run, the
     weekly one or a teammate's, replays these replies, so it needs no LLM key and costs
-    nothing. The default remote is the public bucket over HTTPS, so no login is needed.
-    A failed pull only warns: refine then uses whatever replies are local, or the key.
+    nothing. The remote is production's private bucket: the Airflow VM reads it with its
+    service account, people with a Google login that can read the bucket. A failed pull
+    only warns: refine then uses whatever replies are local, or the key.
     DVC never overwrites a local folder that has changed (e.g. new replies), so this is
     safe to run every time.
     """
