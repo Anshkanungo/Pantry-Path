@@ -129,7 +129,9 @@ class TargetProvider(StoreProvider):
         )
         self._count_call()
         if response.status_code != 200:
-            raise ProviderError(f"RedCircle {kind} failed: HTTP {response.status_code}")
+            raise ProviderError(
+                f"RedCircle {kind} failed: HTTP {response.status_code}: {self._reason(response)}"
+            )
         body = response.json()
         info = body.get("request_info") or {}
         if info.get("success") is False:
@@ -137,6 +139,16 @@ class TargetProvider(StoreProvider):
             raise ProviderError(f"RedCircle {kind} failed: {reason}")
         log.debug("RedCircle %s: %s credits left", kind, info.get("credits_remaining"))
         return body
+
+    def _reason(self, response: Any) -> str:
+        """RedCircle's own explanation of an error (request_info.message), else the start of
+        the body. The API key never appears in it."""
+        try:
+            message = ((response.json() or {}).get("request_info") or {}).get("message")
+        except ValueError:
+            message = None
+        reason = str(message or response.text[:200] or "no reason given")
+        return reason.replace(self._api_key, "<api key>")
 
     def _warn_budget(self, exc: CreditBudgetError) -> None:
         if not self._budget_warned:

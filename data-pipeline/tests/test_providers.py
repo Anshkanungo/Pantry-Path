@@ -377,6 +377,20 @@ def test_target_products_get_details_for_the_first_result_only(fixtures_dir):
     assert provider.credits_used == 4  # store: search + product; ingredient: search + product
 
 
+def test_target_http_error_says_why_without_the_key():
+    class Refusing:
+        def request(self, method, url, params=None, **kwargs):
+            return FakeResponse(400, {"request_info": {
+                "success": False, "message": "delivery_type is invalid for key SECRET123"}})
+
+    provider = TargetProvider("SECRET123", session=Refusing(), backoff_s=0,
+                              zip_locator=lambda z: ORIGIN)
+    with pytest.raises(ProviderError) as err:
+        provider.find_stores("45202", 10, 3)
+    assert "HTTP 400: delivery_type is invalid for key <api key>" in str(err.value)
+    assert "SECRET123" not in str(err.value)
+
+
 def test_target_credit_budget_stops_calls(fixtures_dir, caplog):
     session = FakeRedCircleSession(fixtures_dir)
     provider = target(session, max_credits=3)
