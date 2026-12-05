@@ -5,9 +5,10 @@
 # Local development doesn't use this file: plain `docker compose up` keeps the named volume.
 
 # Every container's output goes to Cloud Logging (Logs Explorer: resource type "VM
-# Instance", log name gcplogs-docker-driver), with the Compose service as a label:
+# Instance", log name gcplogs-docker-driver), with the Compose service in each entry's
+# container metadata:
 #   logName:"gcplogs-docker-driver"
-#   labels."com.docker.compose.service"="airflow-scheduler"
+#   jsonPayload.container.metadata."com.docker.compose.service"="airflow-scheduler"
 # The driver finds the project, instance and zone from the VM's metadata, and writes as
 # the VM's service account (roles/logging.logWriter, infra/modules/airflow-vm).
 # `docker compose logs` keeps working: Docker also keeps a local copy (dual logging).
