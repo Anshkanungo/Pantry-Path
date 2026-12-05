@@ -23,7 +23,7 @@ resource "google_compute_subnetwork" "main" {
 # ---- Outgoing traffic from one fixed address ----
 #
 # The app (Cloud Run) sends all its outgoing traffic into this subnet (Direct VPC egress,
-# backend/deploy/service.yaml), and Cloud NAT sends it on from a reserved static IP. Kroger's
+# ../app-runtime/), and Cloud NAT sends it on from a reserved static IP. Kroger's
 # API refuses Cloud Run's shared outgoing addresses (HTTP 403 "Access Denied" from its CDN)
 # but answers a dedicated one, and a fixed address is one Kroger could allowlist. NAT only
 # serves what has no external IP of its own, so the Airflow VM keeps its own address.

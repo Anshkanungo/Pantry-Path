@@ -13,7 +13,8 @@ infra/
 │   ├── dvc-bucket/           DVC remote bucket, one prefix per environment
 │   ├── dvc-access/           who may read and write it
 │   ├── app-database/         the app's Cloud SQL Postgres and its secrets
-│   ├── app-runtime/          the app's image repository and service accounts
+│   ├── app-runtime/          the app's Cloud Run service and migrations job, its
+│   │                         image repository and service accounts
 │   ├── model-runtime/        the model server: its Cloud Run service, image and
 │   │                         champion repositories, service account and callers
 │   └── github-ci/            CI's login (workload identity federation) and account,
@@ -68,13 +69,16 @@ gh workflow run infra-teardown.yml -f environment=staging -f action=destroy -f c
   database (only its storage is billed). The next deploys start them and pick up where
   they left off. Locally: `terraform apply -var stopped=true` (the VM only).
 - **destroy** is `terraform destroy` of `envs/<environment>/`: everything there, including
-  Airflow's database (the disk's daily snapshots outlive it, 7 days). The DVC bucket and
-  its data versions stay: they're in `bootstrap/<environment>/`. The next deploy starts
-  Airflow from scratch. The app's Cloud Run service and migrations job are deleted first
-  (they aren't in Terraform's state), and its database is stopped, never deleted: it's in
-  `bootstrap/`. Running `terraform destroy` locally leaves the service and job behind,
-  and the service keeps one instance running: delete them with
-  `gcloud run services delete pantrypath-app` and `gcloud run jobs delete pantrypath-migrate`.
+  the app's and the model server's Cloud Run services, the migrations job and Airflow's
+  database (the disk's daily snapshots outlive it, 7 days). The DVC bucket and its data
+  versions stay: they're in `bootstrap/<environment>/`. The next deploy starts Airflow
+  from scratch. The app's database is stopped, never deleted: it's in `bootstrap/`.
+
+The Cloud Run services and the job are Terraform's, settings included, but a deploy sets
+their image (and a rollback their traffic), and whether the app runs is stop's and the
+next deploy's: Terraform leaves those alone (`ignore_changes`). A change to the app's
+settings applies with the next `terraform apply` from any workflow and rolls a new
+revision, which ends open chats.
 
 A deploy of a staging branch also applies that branch's Terraform to staging, so infra
 changes can be tested before merging too.

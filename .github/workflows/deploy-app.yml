@@ -6,12 +6,18 @@ name: Deploy app
 #   - staging:    any branch, e.g. a PR's, to test it before merging
 #   - production: main only
 #
-#   1. infra:  `terraform apply` in infra/envs/<environment>/ (the image repository and the
-#              app's service accounts). The Airflow VM is left running or stopped, as it
-#              was. Starts the database if infra-teardown.yml stopped it.
+#   1. infra:  starts the database if infra-teardown.yml stopped it, then `terraform
+#              apply` in infra/envs/<environment>/ (the app's Cloud Run service and its
+#              settings, the migrations job, the image repository, the accounts). The
+#              Airflow VM is left running or stopped, as it was.
 #   2. build:  backend/Dockerfile, pushed to Artifact Registry as app:<commit>
-#   3. deploy: backend/deploy/deploy.sh: the migrations job, a new revision, a smoke test,
-#              and traffic back to the previous revision if the smoke test fails
+#   3. deploy: backend/deploy/deploy.sh: the new image for the migrations job (run) and the
+#              service (a new revision), a smoke test, and traffic back to the previous
+#              revision if the smoke test fails
+#
+# The app's mode (demo or live) and its live-mode settings are Terraform variables in
+# infra/envs/<environment>/variables.tf (app_mode, app_user_agent); production's model
+# server URL comes from its Terraform too.
 #
 # The database and its secrets come from infra/bootstrap/<environment>/, applied by hand
 # once (infra/README.md). Teardown (stop or destroy) is infra-teardown.yml.
@@ -71,6 +77,20 @@ jobs:
           terraform_version: "~1.15.0"
           terraform_wrapper: false   # plain stdout, for `terraform output` below
 
+      # Before the apply: a change to the app's settings there rolls a new revision, whose
+      # startup probe needs the database
+      - name: Start the database
+        env:
+          PROJECT: ${{ steps.gcp.outputs.project }}
+        run: |
+          policy="$(gcloud sql instances describe "$DB_INSTANCE" --project "$PROJECT" \
+            --format 'value(settings.activationPolicy)')"
+          if [[ "$policy" != ALWAYS ]]; then
+            echo "$DB_INSTANCE is $policy; starting it"
+            gcloud sql instances patch "$DB_INSTANCE" --project "$PROJECT" \
+              --activation-policy ALWAYS --quiet
+          fi
+
       - run: terraform init -input=false
 
       # Deploying the app doesn't start a stopped Airflow VM (deploy-data-pipeline.yml
@@ -85,18 +105,6 @@ jobs:
 
       - id: app
         run: echo "json=$(terraform output -json app | jq -c .)" >> "$GITHUB_OUTPUT"
-
-      - name: Start the database
-        env:
-          PROJECT: ${{ steps.gcp.outputs.project }}
-        run: |
-          policy="$(gcloud sql instances describe "$DB_INSTANCE" --project "$PROJECT" \
-            --format 'value(settings.activationPolicy)')"
-          if [[ "$policy" != ALWAYS ]]; then
-            echo "$DB_INSTANCE is $policy; starting it"
-            gcloud sql instances patch "$DB_INSTANCE" --project "$PROJECT" \
-              --activation-policy ALWAYS --quiet
-          fi
 
   build:
     needs: infra
@@ -161,14 +169,6 @@ jobs:
           GCP_PROJECT_ID: ${{ steps.gcp.outputs.project }}
           GCP_REGION: ${{ fromJSON(needs.infra.outputs.app).region }}
           IMAGE: ${{ needs.build.outputs.image }}
-          CLOUD_SQL_INSTANCE: ${{ fromJSON(needs.infra.outputs.app).cloud_sql_instance }}
-          APP_SERVICE_ACCOUNT: ${{ fromJSON(needs.infra.outputs.app).app_service_account }}
-          MIGRATE_SERVICE_ACCOUNT: ${{ fromJSON(needs.infra.outputs.app).migrate_service_account }}
-          VPC_NETWORK: ${{ fromJSON(needs.infra.outputs.app).vpc_network }}
-          VPC_SUBNETWORK: ${{ fromJSON(needs.infra.outputs.app).vpc_subnetwork }}
-          # Live mode, optional in demo mode: the environment's variables (Settings ->
-          # Environments -> <environment> -> Variables), empty when not set
-          MODEL_SERVER_URL: ${{ vars.MODEL_SERVER_URL }}
-          APP_USER_AGENT: ${{ vars.APP_USER_AGENT }}
-          APP_MODE: ${{ vars.APP_MODE }}   # demo (default) or live
+          APP_SERVICE: ${{ fromJSON(needs.infra.outputs.app).service }}
+          MIGRATE_JOB: ${{ fromJSON(needs.infra.outputs.app).migrate_job }}
         run: bash backend/deploy/deploy.sh

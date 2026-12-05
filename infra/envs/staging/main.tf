@@ -74,17 +74,34 @@ module "dvc_access" {
   }
 }
 
-# The app: one Cloud Run service (backend API + React app). The database and its secrets
-# are in ../../bootstrap/staging/, so a destroy leaves them; this is the image repository
-# and the accounts that read them. The service itself is deployed by deploy-app.yml.
+# The app: one Cloud Run service (backend API + React app) and its migrations job. The
+# database and its secrets are in ../../bootstrap/staging/, so a destroy leaves them; this is
+# the service, the job, the image repository and the accounts that read the secrets.
+# deploy-app.yml deploys each new image.
 module "app_runtime" {
-  source     = "../../modules/app-runtime"
-  project_id = var.project_id
-  region     = var.region
+  source          = "../../modules/app-runtime"
+  project_id      = var.project_id
+  region          = var.region
+  network_name    = module.network.network_name
+  subnetwork_name = module.network.subnetwork_name
+  mode            = var.app_mode
+  user_agent      = var.app_user_agent
   # Live mode's store API keys, the same secrets the Airflow VM reads
   store_secret_ids = {
     for role in ["kroger_client_id", "kroger_client_secret", "redcircle_api_key"] :
     role => module.airflow_secrets.secret_ids[role]
   }
   depends_on = [module.project_services]
+}
+
+# The app's service and migrations job were made by backend/deploy/deploy.sh at first;
+# these take them over (2026-12-05). No-ops once they're in this state.
+import {
+  to = module.app_runtime.google_cloud_run_v2_service.app
+  id = "projects/${var.project_id}/locations/${var.region}/services/pantrypath-app"
+}
+
+import {
+  to = module.app_runtime.google_cloud_run_v2_job.migrate
+  id = "projects/${var.project_id}/locations/${var.region}/jobs/pantrypath-migrate"
 }

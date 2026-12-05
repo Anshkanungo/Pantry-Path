@@ -37,3 +37,15 @@ variable "airflow_data_disk_gb" {
   default     = 10
   description = "Size of the Airflow VM's persistent data disk (can grow later, not shrink)"
 }
+
+variable "app_mode" {
+  type        = string
+  default     = "demo"
+  description = "The app's mode, demo or live. Staging: demo: canned data, no stores or model server (staging has none)"
+}
+
+variable "app_user_agent" {
+  type        = string
+  default     = ""
+  description = "User agent the app sends to Open Food Facts and Nominatim; empty for the default"
+}
