@@ -51,7 +51,7 @@ Everything is in the environment project's Logs Explorer:
 | The app (backend + React app) | `resource.type="cloud_run_revision"` `resource.labels.service_name="pantrypath-app"` |
 | The migrations job | `resource.type="cloud_run_job"` `resource.labels.job_name="pantrypath-migrate"` |
 | The model server | `resource.type="cloud_run_revision"` `resource.labels.service_name="pantrypath-model-server"` |
-| The Airflow VM's containers | `logName:"gcplogs-docker-driver"` `labels."com.docker.compose.service"="airflow-scheduler"` |
+| The Airflow VM's containers | `logName:"gcplogs-docker-driver"` `jsonPayload.container.metadata."com.docker.compose.service"="airflow-scheduler"` |
 
 The VM's containers write to Cloud Logging through Docker's `gcplogs` driver
 (`data-pipeline/docker-compose.gcp.yaml`); `gcp-compose.sh logs` still works on the VM.
