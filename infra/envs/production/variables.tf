@@ -10,6 +10,12 @@ variable "stopped" {
   description = "true stops the Airflow VM (nearly all the cost); its disks and data stay"
 }
 
+variable "model_min_instances" {
+  type        = number
+  default     = 1
+  description = "Model server instances kept warm, so a chat never waits for a cold start; teardown's stop sets 0"
+}
+
 variable "region" {
   type    = string
   default = "us-east1"

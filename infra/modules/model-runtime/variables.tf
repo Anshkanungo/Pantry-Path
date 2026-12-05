@@ -6,6 +6,12 @@ variable "region" {
   type = string
 }
 
+variable "min_instances" {
+  type        = number
+  default     = 0
+  description = "Instances kept warm (0 scales to zero when idle, with a cold start on the next request)"
+}
+
 variable "invokers" {
   type        = map(string)
   default     = {}
