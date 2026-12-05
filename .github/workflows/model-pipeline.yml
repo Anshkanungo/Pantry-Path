@@ -229,8 +229,7 @@ jobs:
           model="$(terraform output -json model)"
           {
             echo "GCP_PROJECT_ID=$GCP_PROJECT_ID"
-            echo "GCP_REGION=$(jq -r .region <<<"$model")"   # the repositories
-            echo "CLOUD_RUN_REGION=$(jq -r .service_region <<<"$model")"
+            echo "GCP_REGION=$(jq -r .region <<<"$model")"
             echo "AR_DOCKER_REPO=$(jq -r .docker_repository <<<"$model")"
             echo "AR_GENERIC_REPO=$(jq -r .generic_repository <<<"$model")"
             echo "CLOUD_RUN_SERVICE=$(jq -r .service <<<"$model")"
