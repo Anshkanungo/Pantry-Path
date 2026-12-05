@@ -42,6 +42,22 @@ Each environment is its own GCP project, so a mistake in staging can't touch pro
 The VM knows its environment from the `pantrypath-env` instance metadata, which
 `data-pipeline/scripts/gcp-compose.sh` turns into the DVC remote it pushes to.
 
+## Logs
+
+Everything is in the environment project's Logs Explorer:
+
+| Source | Query |
+|---|---|
+| The app (backend + React app) | `resource.type="cloud_run_revision"` `resource.labels.service_name="pantrypath-app"` |
+| The migrations job | `resource.type="cloud_run_job"` `resource.labels.job_name="pantrypath-migrate"` |
+| The model server | `resource.type="cloud_run_revision"` `resource.labels.service_name="pantrypath-model-server"` |
+| The Airflow VM's containers | `logName:"gcplogs-docker-driver"` `labels."com.docker.compose.service"="airflow-scheduler"` |
+
+The VM's containers write to Cloud Logging through Docker's `gcplogs` driver
+(`data-pipeline/docker-compose.gcp.yaml`); `gcp-compose.sh logs` still works on the VM.
+Airflow's per-task log files stay on the VM (`data-pipeline/logs/airflow`), also shown in
+the Airflow UI.
+
 ## Deploying, stopping, destroying
 
 All by hand, from GitHub Actions (Run workflow) or `gh`:
