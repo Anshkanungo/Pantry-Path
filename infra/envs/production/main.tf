@@ -100,9 +100,10 @@ module "app_runtime" {
 # service and its settings, its image and champion repositories, its account and its
 # callers. model-pipeline.yml's release deploys each new image.
 module "model_runtime" {
-  source     = "../../modules/model-runtime"
-  project_id = var.project_id
-  region     = var.region
+  source        = "../../modules/model-runtime"
+  project_id    = var.project_id
+  region        = var.region
+  min_instances = var.model_min_instances
   invokers = {
     app = "serviceAccount:${module.app_runtime.deploy.app_service_account}" # live mode
   }

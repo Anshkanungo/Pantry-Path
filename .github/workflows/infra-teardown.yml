@@ -3,7 +3,8 @@ name: Tear down environment
 # Saves costs by taking an environment down, by hand only. Deploy data pipeline
 # (deploy-data-pipeline.yml) brings Airflow back, Deploy app (deploy-app.yml) the app.
 #   - stop:    stops the Airflow VM, nearly all the pipeline's cost (its disks, about $6 a
-#              month, are what's left), scales the app to zero and stops its database
+#              month, are what's left), scales the app and the model server to zero
+#              and stops the app's database
 #              (its storage is still billed). Everything stays, so the next deploys pick
 #              up where they left off.
 #   - destroy: stops the app's database, then `terraform destroy` of
@@ -93,7 +94,8 @@ jobs:
 
       # Whether the app runs is left out of Terraform (infra/modules/app-runtime): stop
       # scales it to zero here, and the next deploy (backend/deploy/deploy.sh) back to one.
-      # It may not exist yet. The model server already scales to zero.
+      # It may not exist yet. The model server is scaled to zero by the Stop step below
+      # (model_min_instances=0); the next apply from any workflow keeps one warm again.
       - name: Scale the app to zero
         if: inputs.action == 'stop'
         env:
@@ -118,7 +120,13 @@ jobs:
 
       - name: Stop
         if: inputs.action == 'stop'
-        run: terraform apply -input=false -auto-approve -var stopped=true
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          # Only production has a model server (and the variable)
+          model=()
+          if [[ "$ENVIRONMENT" == production ]]; then model=(-var model_min_instances=0); fi
+          terraform apply -input=false -auto-approve -var stopped=true "${model[@]}"
 
       - name: Destroy
         if: inputs.action == 'destroy'

@@ -82,8 +82,10 @@ gh workflow run infra-teardown.yml -f environment=staging -f action=destroy -f c
 
 - **stop** stops the Airflow VM, nearly all the pipeline's cost: only its disks are
   billed (about $6 a month). It also scales the app to zero and stops its Cloud SQL
-  database (only its storage is billed). The next deploys start them and pick up where
-  they left off. Locally: `terraform apply -var stopped=true` (the VM only).
+  database (only its storage is billed), and in production scales the model server to
+  zero (`model_min_instances=0`; otherwise it keeps one instance warm). The next deploys
+  start them and pick up where they left off. Locally: `terraform apply -var stopped=true`
+  (the VM only).
 - **destroy** is `terraform destroy` of `envs/<environment>/`: everything there, including
   the app's and the model server's Cloud Run services, the migrations job and Airflow's
   database (the disk's daily snapshots outlive it, 7 days). The DVC bucket and its data

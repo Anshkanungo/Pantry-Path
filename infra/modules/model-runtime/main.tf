@@ -77,7 +77,7 @@ resource "google_cloud_run_v2_service" "model_server" {
     timeout                          = "600s" # a slow CPU reply; below the client's timeout_s
 
     scaling {
-      min_instance_count = 0 # scales to zero when idle
+      min_instance_count = var.min_instances # 0 when stopped (teardown's stop)
       max_instance_count = 2
     }
 
@@ -94,7 +94,7 @@ resource "google_cloud_run_v2_service" "model_server" {
           cpu    = "4"
           memory = "8Gi"
         }
-        cpu_idle          = true # CPU only while a request is served (scales to zero anyway)
+        cpu_idle          = true # CPU only while a request is served: a warm idle instance costs less
         startup_cpu_boost = true
       }
       startup_probe {
