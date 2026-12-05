@@ -1,11 +1,7 @@
-# The model server (Ollama serving the champion model on an NVIDIA L4, ml/serving/): its
-# Cloud Run service and settings, its image repository, the repository of champion
-# records, its service account and who may call it. Lives with the environment
-# (infra/envs/), so a destroy removes it.
-#
-# The service runs in var.service_region (Cloud Run has no GPUs in us-east1); the two
-# repositories stay in var.region with everything else, and the service pulls its image
-# across regions.
+# The model server (Ollama serving the champion model on CPU, ml/serving/): its Cloud Run
+# service and settings, its image repository, the repository of champion records, its
+# service account and who may call it. Lives with the environment (infra/envs/), so a
+# destroy removes it.
 #
 # Terraform owns the service but not what each release changes: the image (the release in
 # .github/workflows/model-pipeline.yml deploys a new one with ml/serving/deploy.sh) and the
@@ -67,16 +63,10 @@ resource "google_project_iam_member" "runtime" {
 
 # ---- Service ----
 
-# One L4 GPU (24 GB) per instance, for a 4B model at 4-bit: about 2.5 GB of weights plus
-# the KV cache. On 4 vCPUs it wrote 4-5 tokens/s, so a 500-token reply took about 2 minutes.
-#
-# A GPU needs instance-based billing (cpu_idle = false): an instance costs about $1.05/hr
-# for its whole life, idle time included, until it scales back to zero. The first GPU
-# deployment in a region gets a quota of 3 L4s (zonal redundancy off); max_instance_count
-# stays below it.
+# Sized for a 4B model at 4-bit on CPU: about 2.5 GB of weights plus the KV cache
 resource "google_cloud_run_v2_service" "model_server" {
   name                = "pantrypath-model-server"
-  location            = var.service_region
+  location            = var.region
   ingress             = "INGRESS_TRAFFIC_ALL" # private all the same: callers need an identity token
   deletion_protection = false                 # a destroy of the environment removes it
 
@@ -84,16 +74,11 @@ resource "google_cloud_run_v2_service" "model_server" {
     service_account                  = google_service_account.runtime.email
     execution_environment            = "EXECUTION_ENVIRONMENT_GEN2"
     max_instance_request_concurrency = 1      # one generation at a time per instance
-    timeout                          = "600s" # below the client's timeout_s
-    gpu_zonal_redundancy_disabled    = true   # cheaper, and the region's default quota is for this
+    timeout                          = "600s" # a slow CPU reply; below the client's timeout_s
 
     scaling {
       min_instance_count = 0 # scales to zero when idle
-      max_instance_count = 2 # below the region's GPU quota of 3
-    }
-
-    node_selector {
-      accelerator = "nvidia-l4"
+      max_instance_count = 2
     }
 
     containers {
@@ -106,12 +91,10 @@ resource "google_cloud_run_v2_service" "model_server" {
       }
       resources {
         limits = {
-          # The minimum Cloud Run takes with an L4
-          cpu              = "4"
-          memory           = "16Gi"
-          "nvidia.com/gpu" = "1"
+          cpu    = "4"
+          memory = "8Gi"
         }
-        cpu_idle          = false # required with a GPU (instance-based billing)
+        cpu_idle          = true # CPU only while a request is served (scales to zero anyway)
         startup_cpu_boost = true
       }
       startup_probe {

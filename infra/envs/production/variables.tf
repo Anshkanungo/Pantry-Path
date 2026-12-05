@@ -15,12 +15,6 @@ variable "region" {
   default = "us-east1"
 }
 
-variable "model_service_region" {
-  type        = string
-  default     = "us-east4" # Northern Virginia: the L4 region nearest var.region
-  description = "Region of the model server's Cloud Run service, which needs NVIDIA L4 GPUs (not offered in us-east1)"
-}
-
 variable "zone" {
   type    = string
   default = "us-east1-b"

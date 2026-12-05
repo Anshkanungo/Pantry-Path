@@ -5,20 +5,17 @@
 #   ml/serving/rollback.sh            # previous revision
 #   REVISION=<name> ml/serving/rollback.sh
 #   RESTORE_CHAMPION=0 ml/serving/rollback.sh   # traffic only, champion record untouched
-# The service is in CLOUD_RUN_REGION (without it, GCP_REGION); the champion records are in
-# GCP_REGION.
 # CI sets RESTORE_CHAMPION=0 when the failed release did not push a new champion record:
 # restoring the previous one then would downgrade the record below the serving revision.
 set -euo pipefail
 : "${GCP_PROJECT_ID:?set GCP_PROJECT_ID}" "${GCP_REGION:?set GCP_REGION}"
 : "${CLOUD_RUN_SERVICE:?set CLOUD_RUN_SERVICE}"
-: "${CLOUD_RUN_REGION:=$GCP_REGION}"
 cd "$(dirname "$0")/.."
 
 current="$(gcloud run services describe "$CLOUD_RUN_SERVICE" --project "$GCP_PROJECT_ID" \
-  --region "$CLOUD_RUN_REGION" --format 'value(status.latestReadyRevisionName)')"
+  --region "$GCP_REGION" --format 'value(status.latestReadyRevisionName)')"
 target="${REVISION:-$(gcloud run revisions list --service "$CLOUD_RUN_SERVICE" \
-  --project "$GCP_PROJECT_ID" --region "$CLOUD_RUN_REGION" --sort-by '~metadata.creationTimestamp' \
+  --project "$GCP_PROJECT_ID" --region "$GCP_REGION" --sort-by '~metadata.creationTimestamp' \
   --format 'value(metadata.name)' | grep -vx "$current" | head -n 1)}"
 if [ -z "$target" ]; then
   echo "No earlier revision of $CLOUD_RUN_SERVICE to roll back to" >&2
@@ -26,7 +23,7 @@ if [ -z "$target" ]; then
 fi
 echo "Rolling back $CLOUD_RUN_SERVICE: $current -> $target"
 gcloud run services update-traffic "$CLOUD_RUN_SERVICE" --project "$GCP_PROJECT_ID" \
-  --region "$CLOUD_RUN_REGION" --to-revisions "$target=100"
+  --region "$GCP_REGION" --to-revisions "$target=100"
 
 if [ "${RESTORE_CHAMPION:-1}" = 0 ]; then
   echo "Traffic on $target; champion record left as is (RESTORE_CHAMPION=0)"
