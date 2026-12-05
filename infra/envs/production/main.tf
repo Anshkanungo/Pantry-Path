@@ -88,3 +88,16 @@ module "app_runtime" {
   }
   depends_on = [module.project_services]
 }
+
+# The model server: Ollama serving the champion model on Cloud Run (ml/serving/). This is
+# its image and champion repositories, its account and its callers; the service itself is
+# deployed by model-pipeline.yml's release.
+module "model_runtime" {
+  source     = "../../modules/model-runtime"
+  project_id = var.project_id
+  region     = var.region
+  invokers = {
+    app = "serviceAccount:${module.app_runtime.deploy.app_service_account}" # live mode
+  }
+  depends_on = [module.project_services]
+}

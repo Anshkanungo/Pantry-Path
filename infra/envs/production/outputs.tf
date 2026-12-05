@@ -33,3 +33,8 @@ output "app" {
     egress_ip      = module.network.egress_ip
   })
 }
+
+output "model" {
+  description = "What the model pipeline's release needs (model-pipeline.yml reads it)"
+  value       = module.model_runtime.deploy
+}

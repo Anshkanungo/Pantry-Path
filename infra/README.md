@@ -14,6 +14,8 @@ infra/
 │   ├── dvc-access/           who may read and write it
 │   ├── app-database/         the app's Cloud SQL Postgres and its secrets
 │   ├── app-runtime/          the app's image repository and service accounts
+│   ├── model-runtime/        the model server's image and champion repositories,
+│   │                         its service account and who may call it
 │   └── github-ci/            CI's login (workload identity federation) and account,
 │                             and an environment's state bucket
 ├── bootstrap/
@@ -24,7 +26,6 @@ infra/
 │   ├── production/           a Terraform root: backend, providers, variables, and
 │   │                         the modules wired together (main.tf). CI applies it.
 │   └── staging/              the same, in its own project, for testing branches
-└── gcp/bootstrap.sh          the model pipeline's earlier setup script (not Terraform)
 ```
 
 ## Environments
@@ -52,6 +53,10 @@ gh workflow run deploy-data-pipeline.yml --ref main -f environment=production
 # The app (backend + React app on Cloud Run, backend/README.md "Deploying"). It applies
 # envs/<environment>/ too, but leaves the Airflow VM running or stopped, as it was.
 gh workflow run deploy-app.yml --ref my-branch -f environment=staging
+
+# The model server (production only, ml/README.md "Deployment"): applies envs/production/
+# the same way, then deploys the committed champion
+gh workflow run model-pipeline.yml --ref main -f release=true
 
 # Save costs (confirm = the environment's name)
 gh workflow run infra-teardown.yml -f environment=staging -f action=stop -f confirm=staging

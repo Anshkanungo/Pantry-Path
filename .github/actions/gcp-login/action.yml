@@ -13,6 +13,12 @@ outputs:
   project:
     description: The environment's GCP project ID
     value: ${{ steps.env.outputs.project }}
+  workload_identity_provider:
+    description: For another google-github-actions/auth step (e.g. an ID token)
+    value: ${{ steps.env.outputs.provider }}
+  service_account:
+    description: The environment's pp-github-ci account
+    value: ${{ steps.env.outputs.account }}
 
 runs:
   using: composite

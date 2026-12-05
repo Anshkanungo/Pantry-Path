@@ -2,21 +2,24 @@ name: Model pipeline
 
 # Unit tests -> small A1/A2 evaluation on a seeded DEV sample on the runner's CPU (Ollama)
 # -> validation and bias gates -> champion comparison against the committed full final
-# report. Release, on a push to main or model-pipeline that changed registry/champion.json,
-# serving/ or this workflow: push the committed champion's image to Artifact Registry,
-# deploy a new Cloud Run revision, smoke-test it and roll back automatically if it fails.
-# Notifications on failure, failed gates and completion.
+# report and the committed champion (registry/champion.json). Runs on pushes and pull
+# requests that touch the model; none of that needs a GCP login.
+#
+# Release, by hand only, from main: Actions -> Model pipeline -> Run workflow with
+# "release" ticked, or
+#   gh workflow run model-pipeline.yml --ref main -f release=true
+# It applies infra/envs/production/ (the model server's repositories and account:
+# infra/modules/model-runtime), pushes the committed champion's image to Artifact
+# Registry, deploys a new Cloud Run revision, smoke-tests it and rolls back automatically
+# if it fails. It logs in as production's pp-github-ci (.github/actions/gcp-login), which
+# GCP accepts only from main in the production environment.
 #
 # CI never reads the held-out test or realistic splits (running them on every push would
 # make them tuning data). The held-out numbers come from `select final`, run once by hand;
 # commit its reports/final/<id>/ folder, and CI promotes only a setting that has one.
 #
-# Configure in the repository settings (nothing project-specific is stored here):
-#   variables: GCP_PROJECT_ID, GCP_REGION, AR_DOCKER_REPO, AR_GENERIC_REPO,
-#              CLOUD_RUN_SERVICE, RUN_SERVICE_ACCOUNT
-#   secrets:   GCP_WORKLOAD_IDENTITY_PROVIDER, GCP_SERVICE_ACCOUNT,
-#              ALERT_EMAIL_TO, ALERT_SMTP_USER, ALERT_SMTP_PASSWORD, SLACK_WEBHOOK_URL
-# Without the GCP variables the release job is skipped; without the alert secrets,
+# Notifications on failure, failed gates and completion: the optional secrets
+# ALERT_EMAIL_TO, ALERT_SMTP_USER, ALERT_SMTP_PASSWORD and SLACK_WEBHOOK_URL; without them
 # notifications are only logged.
 
 on:
@@ -50,12 +53,17 @@ on:
       - "data-pipeline/config/**"
       - "data-pipeline/requirements*"
       - "data/golden/**"
-  # By hand from the Actions tab, on any branch; never releases (release needs a push to main)
+  # By hand from the Actions tab: tests and evaluation on any branch; with "release",
+  # also the deploy to production (main only)
   workflow_dispatch:
+    inputs:
+      release:
+        description: Deploy the committed champion to production (main only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  id-token: write   # workload identity federation for GCP
 
 env:
   OLLAMA_VERSION: "0.40.15"
@@ -149,24 +157,9 @@ jobs:
           echo "passed=$([ "$status" = 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "final=$(ls -d reports/final/*-ci | tail -n 1)" >> "$GITHUB_OUTPUT"
           exit "$status"
-      - name: Fetch the current champion from Artifact Registry
-        if: vars.GCP_PROJECT_ID != '' && github.ref == 'refs/heads/main'
-        uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
-      - uses: google-github-actions/setup-gcloud@v2
-        if: vars.GCP_PROJECT_ID != '' && github.ref == 'refs/heads/main'
-      - name: Pull champion record
-        if: vars.GCP_PROJECT_ID != '' && github.ref == 'refs/heads/main'
-        env:
-          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-          GCP_REGION: ${{ vars.GCP_REGION }}
-          AR_DOCKER_REPO: ${{ vars.AR_DOCKER_REPO }}
-          AR_GENERIC_REPO: ${{ vars.AR_GENERIC_REPO }}
-        run: python -m pantrypath_ml.registry pull-champion
       # Promotion uses the committed full final report (held-out numbers) for the proposed
-      # setting, never the small CI sample
+      # setting, never the small CI sample, against the committed champion: the record the
+      # release deploys
       - name: Compare with the champion
         id: champion
         run: |
@@ -181,65 +174,66 @@ jobs:
             ml/reports/final/
             ml/registry/champion*.json
 
-  # What the pushed commit changed against its parent (the first parent for a merge)
-  changes:
-    if: >-
-      github.event_name == 'push' &&
-      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/model-pipeline')
-    runs-on: ubuntu-latest
-    outputs:
-      champion: ${{ steps.diff.outputs.champion }}
-      serving: ${{ steps.diff.outputs.serving }}
-      workflow: ${{ steps.diff.outputs.workflow }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 2
-      - name: Compare with the previous commit
-        id: diff
-        shell: bash
-        run: |
-          changed() {  # true when the path changed (or there is no previous commit)
-            if ! git rev-parse -q --verify HEAD^ >/dev/null; then echo true; return; fi
-            git diff --quiet HEAD^ HEAD -- "$1" && echo false || echo true
-          }
-          echo "champion=$(changed ml/registry/champion.json)" >> "$GITHUB_OUTPUT"
-          echo "serving=$(changed ml/serving/)" >> "$GITHUB_OUTPUT"
-          echo "workflow=$(changed .github/workflows/model-pipeline.yml)" >> "$GITHUB_OUTPUT"
-
-  # Deploys the committed champion (registry/champion.json) when it, the model server or
-  # this workflow changed (so a fix to the release steps is tested by a release). Not gated
-  # on `evaluate`: that job judges the proposed setting, and the champion passed its own
-  # `select final` before it was committed. Never on pull requests or manual runs. Both
-  # branches deploy the same Cloud Run service.
+  # Deploys the committed champion (registry/champion.json) to production. Not gated on
+  # `evaluate`: that job judges the proposed setting, and the champion passed its own
+  # `select final` before it was committed. By hand only, from main.
   release:
-    needs: [test, changes]
-    if: >-
-      github.event_name == 'push' &&
-      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/model-pipeline') &&
-      vars.GCP_PROJECT_ID != '' &&
-      (needs.changes.outputs.champion == 'true' || needs.changes.outputs.serving == 'true' ||
-       needs.changes.outputs.workflow == 'true')
-    # one deploy (and its rollback) at a time across both branches
-    concurrency:
-      group: model-server-release
-      cancel-in-progress: false
+    needs: test
+    if: github.event_name == 'workflow_dispatch' && inputs.release
     runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 60
+    # Shared with deploy-app.yml, deploy-data-pipeline.yml and infra-teardown.yml: never
+    # at the same time as another deploy or a teardown, never cancelled midway
+    concurrency:
+      group: pantrypath-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write   # workload identity federation
     defaults:
       run:
         working-directory: ml
         # -eo pipefail: a failed smoke test or deploy must fail its step through `| tee`
         # and `| tail`, or the rollback below never runs
         shell: bash
-    env:
-      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
-      GCP_REGION: ${{ vars.GCP_REGION }}
-      AR_DOCKER_REPO: ${{ vars.AR_DOCKER_REPO }}
-      AR_GENERIC_REPO: ${{ vars.AR_GENERIC_REPO }}
-      CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
-      RUN_SERVICE_ACCOUNT: ${{ vars.RUN_SERVICE_ACCOUNT }}
     steps:
+      # GCP refuses production logins from other branches anyway; this says why up front
+      - name: Production deploys main only
+        if: github.ref != 'refs/heads/main'
+        working-directory: .
+        run: |
+          echo "::error::Production deploys only from main (this run is on $GITHUB_REF_NAME)"
+          exit 1
       - uses: actions/checkout@v7
+      - id: gcp
+        uses: ./.github/actions/gcp-login
+        with:
+          environment: production
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.15.0"
+          terraform_wrapper: false   # plain stdout, for `terraform output` below
+      # The model server's repositories and account (infra/modules/model-runtime). The
+      # Airflow VM is left running or stopped, as it was (as in deploy-app.yml).
+      - name: Apply production's Terraform
+        working-directory: infra/envs/production
+        env:
+          GCP_PROJECT_ID: ${{ steps.gcp.outputs.project }}
+        run: |
+          terraform init -input=false
+          running="$(terraform output -json airflow_vm 2>/dev/null | jq -r '.running // false' || echo false)"
+          stopped=$([[ "$running" == true ]] && echo false || echo true)
+          terraform apply -input=false -auto-approve -var stopped="$stopped"
+          model="$(terraform output -json model)"
+          {
+            echo "GCP_PROJECT_ID=$GCP_PROJECT_ID"
+            echo "GCP_REGION=$(jq -r .region <<<"$model")"
+            echo "AR_DOCKER_REPO=$(jq -r .docker_repository <<<"$model")"
+            echo "AR_GENERIC_REPO=$(jq -r .generic_repository <<<"$model")"
+            echo "CLOUD_RUN_SERVICE=$(jq -r .service <<<"$model")"
+            echo "RUN_SERVICE_ACCOUNT=$(jq -r .service_account <<<"$model")"
+          } >> "$GITHUB_ENV"
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -249,25 +243,30 @@ jobs:
         run: pip install -r requirements.txt -e ../shared -e ../data-pipeline -e .
       # The smoke test resolves A1 dishes against the catalog; pulled before the deploy so a
       # failed pull stops the release before anything changes
-      - name: Pull the dish catalog (production DVC remote; fails without read access to its private bucket)
+      - name: Pull the dish catalog (production DVC remote)
         working-directory: .
         run: |
           dvc pull data-pipeline/data/processed/dish_profiles.json.dvc \
             data-pipeline/data/processed/pantrypath.sqlite.dvc
-      - uses: google-github-actions/auth@v2
-        with:
-          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
-      - uses: google-github-actions/setup-gcloud@v2
       - name: Push the model-server image
         id: image
         run: |
           gcloud auth configure-docker "$GCP_REGION-docker.pkg.dev" --quiet
           echo "uri=$(python -m pantrypath_ml.registry push-image --tag "$GITHUB_SHA" | tail -n 1)" >> "$GITHUB_OUTPUT"
-      # Only a new champion gets a new version: rollback.sh restores the second newest
-      - name: Push the champion record
-        if: needs.changes.outputs.champion == 'true'
-        run: python -m pantrypath_ml.registry push-champion
+      # Only a new champion gets a new version (rollback.sh restores the second newest):
+      # pushed when the committed record differs from the newest one in Artifact Registry
+      - name: Push the champion record if it is new
+        id: champion
+        run: |
+          released="$RUNNER_TEMP/released-champion.json"
+          version="$(python -m pantrypath_ml.registry pull-champion --champion "$released" | tail -n 1)"
+          if [[ "$version" != none ]] && cmp -s "$released" registry/champion.json; then
+            echo "Champion record unchanged (version $version)"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+          else
+            python -m pantrypath_ml.registry push-champion
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Deploy a new Cloud Run revision (the previous one stays for rollback)
         id: deploy
         env:
@@ -275,13 +274,15 @@ jobs:
         run: |
           url="$(bash serving/deploy.sh | tail -n 1)"
           echo "url=$url" >> "$GITHUB_OUTPUT"
-      # An ID token for the private service (the CI service account needs run.invoker)
+      # An ID token for the private service, as pp-github-ci (it owns the project, so it
+      # may invoke the service)
       - name: Token for the deployed service
         id: token
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ steps.gcp.outputs.project }}
+          workload_identity_provider: ${{ steps.gcp.outputs.workload_identity_provider }}
+          service_account: ${{ steps.gcp.outputs.service_account }}
           token_format: id_token
           id_token_audience: ${{ steps.deploy.outputs.url }}
           id_token_include_email: true
@@ -296,7 +297,7 @@ jobs:
       - name: Roll back after a failed smoke test
         if: failure() && steps.smoke.outcome == 'failure'
         env:
-          RESTORE_CHAMPION: ${{ needs.changes.outputs.champion == 'true' && '1' || '0' }}
+          RESTORE_CHAMPION: ${{ steps.champion.outputs.pushed == 'true' && '1' || '0' }}
         run: bash serving/rollback.sh
 
   notify:
