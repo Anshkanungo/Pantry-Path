@@ -226,7 +226,7 @@ ml/
   tests/
   reports/                   ignored, except the promoted reports/final/<id>/
 .github/workflows/model-pipeline.yml
-infra/gcp/bootstrap.sh       one-time GCP setup (repositories, service accounts, WIF)
+infra/modules/model-runtime/ the model server's repositories and account (Terraform)
 ```
 
 The data pipeline stays unchanged; `ml/` imports its public functions.

@@ -153,13 +153,19 @@ def push_champion(champion: Path, *, version: str | None = None,
 
 
 def versions(*, runner: Runner = subprocess.run) -> list[str]:
-    """Champion versions in the generic repository, newest first."""
+    """Champion versions in the generic repository, newest first; none before the first
+    push (the package doesn't exist until then)."""
     settings = ar_settings()
-    out = _run(runner, ["gcloud", "artifacts", "versions", "list",
-                        f"--project={settings['GCP_PROJECT_ID']}",
-                        f"--location={settings['GCP_REGION']}",
-                        f"--repository={settings['AR_GENERIC_REPO']}", f"--package={PACKAGE}",
-                        "--sort-by=~createTime", "--format=json"])
+    try:
+        out = _run(runner, ["gcloud", "artifacts", "versions", "list",
+                            f"--project={settings['GCP_PROJECT_ID']}",
+                            f"--location={settings['GCP_REGION']}",
+                            f"--repository={settings['AR_GENERIC_REPO']}",
+                            f"--package={PACKAGE}", "--sort-by=~createTime", "--format=json"])
+    except subprocess.CalledProcessError as exc:
+        if "Requested package does not exist" in (exc.stderr or ""):
+            return []
+        raise
     return [v["name"].rsplit("/", 1)[-1] for v in json.loads(out.stdout or "[]")]
 
 

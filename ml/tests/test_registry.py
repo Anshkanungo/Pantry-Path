@@ -105,3 +105,19 @@ def test_a_failed_command_surfaces(champion, monkeypatch):
         raise subprocess.CalledProcessError(1, cmd, stderr="denied")
     with pytest.raises(subprocess.CalledProcessError):
         registry.push_champion(champion, runner=failing)
+
+
+def test_no_champion_before_the_first_push(tmp_path, monkeypatch):
+    for k, v in AR.items():
+        monkeypatch.setenv(k, v)
+
+    def missing(cmd, **kwargs):  # gcloud's 404 for a package that was never pushed
+        raise subprocess.CalledProcessError(
+            1, cmd, stderr='"message": "Requested package does not exist: ..."')
+    assert registry.versions(runner=missing) == []
+    assert registry.pull_champion(tmp_path / "pulled.json", runner=missing) is None
+
+    def denied(cmd, **kwargs):
+        raise subprocess.CalledProcessError(1, cmd, stderr="PERMISSION_DENIED")
+    with pytest.raises(subprocess.CalledProcessError):
+        registry.versions(runner=denied)
