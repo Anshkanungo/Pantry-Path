@@ -6,15 +6,17 @@
 # Terraform's: infra/modules/model-runtime. This only changes the image, which Terraform
 # leaves alone; apply infra/envs/production/ first if the service doesn't exist yet. The
 # values come from `terraform output model` there.
-#   GCP_PROJECT_ID=... GCP_REGION=us-east1 CLOUD_RUN_SERVICE=pantrypath-model-server \
+#   GCP_PROJECT_ID=... CLOUD_RUN_REGION=us-east4 CLOUD_RUN_SERVICE=pantrypath-model-server \
 #   IMAGE=<region>-docker.pkg.dev/<project>/<repo>/pantrypath-model-server:<tag> \
 #     ml/serving/deploy.sh
+# CLOUD_RUN_REGION is the service's region (output service_region); without it, GCP_REGION.
 # Needs: gcloud (authenticated). Prints the service's URL last.
 set -euo pipefail
-: "${GCP_PROJECT_ID:?set GCP_PROJECT_ID}" "${GCP_REGION:?set GCP_REGION}"
+: "${GCP_PROJECT_ID:?set GCP_PROJECT_ID}"
+: "${CLOUD_RUN_REGION:=${GCP_REGION:?set CLOUD_RUN_REGION (or GCP_REGION)}}"
 : "${CLOUD_RUN_SERVICE:?set CLOUD_RUN_SERVICE}"
 : "${IMAGE:?set IMAGE (from python -m pantrypath_ml.registry push-image)}"
-P=(--project "$GCP_PROJECT_ID" --region "$GCP_REGION")
+P=(--project "$GCP_PROJECT_ID" --region "$CLOUD_RUN_REGION")
 
 # `gcloud run deploy` would create a missing service with default settings
 if ! gcloud run services describe "$CLOUD_RUN_SERVICE" "${P[@]}" >/dev/null 2>&1; then
