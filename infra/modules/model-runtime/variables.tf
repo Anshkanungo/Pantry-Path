@@ -3,7 +3,13 @@ variable "project_id" {
 }
 
 variable "region" {
-  type = string
+  type        = string
+  description = "Region of the image and champion repositories"
+}
+
+variable "service_region" {
+  type        = string
+  description = "Region of the Cloud Run service: one with NVIDIA L4 GPUs on Cloud Run"
 }
 
 variable "invokers" {

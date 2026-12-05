@@ -96,24 +96,18 @@ module "app_runtime" {
   depends_on = [module.project_services]
 }
 
-# The model server: Ollama serving the champion model on Cloud Run (ml/serving/): the
-# service and its settings, its image and champion repositories, its account and its
-# callers. model-pipeline.yml's release deploys each new image.
+# The model server: Ollama serving the champion model on Cloud Run with a GPU
+# (ml/serving/): the service and its settings, its image and champion repositories, its
+# account and its callers. model-pipeline.yml's release deploys each new image.
 module "model_runtime" {
-  source     = "../../modules/model-runtime"
-  project_id = var.project_id
-  region     = var.region
+  source         = "../../modules/model-runtime"
+  project_id     = var.project_id
+  region         = var.region
+  service_region = var.model_service_region
   invokers = {
     app = "serviceAccount:${module.app_runtime.deploy.app_service_account}" # live mode
   }
   depends_on = [module.project_services]
-}
-
-# The service was made by ml/serving/deploy.sh at first (2026-12-05); this takes it over.
-# A no-op once it's in this state.
-import {
-  to = module.model_runtime.google_cloud_run_v2_service.model_server
-  id = "projects/${var.project_id}/locations/${var.region}/services/pantrypath-model-server"
 }
 
 # The app's service and migrations job were made by backend/deploy/deploy.sh at first;
