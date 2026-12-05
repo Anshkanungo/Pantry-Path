@@ -5,8 +5,8 @@
 #
 # The Cloud Run service and the migrations job aren't Terraform resources: the deploy
 # (backend/deploy/deploy.sh, run by .github/workflows/deploy-app.yml) creates or updates
-# them with each image, like ml/serving/ does for the model server. infra-teardown.yml
-# deletes them before a destroy.
+# them with each image. infra-teardown.yml deletes them before a destroy. (The model
+# server's service is in Terraform: ../model-runtime/.)
 
 data "google_sql_database_instance" "app" {
   name = var.cloud_sql_instance

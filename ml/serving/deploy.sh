@@ -1,20 +1,28 @@
 #!/usr/bin/env bash
-# Deploy the model-server image as a new Cloud Run revision (private: callers need an
-# identity token). The previous revision stays available for rollback.sh.
+# Deploy a model-server image as a new revision of the Cloud Run service, and send all
+# traffic to it. The previous revision stays available for rollback.sh.
+#
+# The service and its settings (CPU, memory, scaling, timeout, account, callers) are
+# Terraform's: infra/modules/model-runtime. This only changes the image, which Terraform
+# leaves alone; apply infra/envs/production/ first if the service doesn't exist yet. The
+# values come from `terraform output model` there.
+#   GCP_PROJECT_ID=... GCP_REGION=us-east1 CLOUD_RUN_SERVICE=pantrypath-model-server \
 #   IMAGE=<region>-docker.pkg.dev/<project>/<repo>/pantrypath-model-server:<tag> \
 #     ml/serving/deploy.sh
-# Needs: gcloud (authenticated), envsubst, and the variables below.
+# Needs: gcloud (authenticated). Prints the service's URL last.
 set -euo pipefail
 : "${GCP_PROJECT_ID:?set GCP_PROJECT_ID}" "${GCP_REGION:?set GCP_REGION}"
-: "${CLOUD_RUN_SERVICE:?set CLOUD_RUN_SERVICE}" "${RUN_SERVICE_ACCOUNT:?set RUN_SERVICE_ACCOUNT}"
+: "${CLOUD_RUN_SERVICE:?set CLOUD_RUN_SERVICE}"
 : "${IMAGE:?set IMAGE (from python -m pantrypath_ml.registry push-image)}"
+P=(--project "$GCP_PROJECT_ID" --region "$GCP_REGION")
 
-here="$(cd "$(dirname "$0")" && pwd)"
-spec="$(mktemp)"
-trap 'rm -f "$spec"' EXIT
-export GCP_PROJECT_ID GCP_REGION CLOUD_RUN_SERVICE RUN_SERVICE_ACCOUNT IMAGE
-envsubst < "$here/cloudrun.yaml" > "$spec"
+# `gcloud run deploy` would create a missing service with default settings
+if ! gcloud run services describe "$CLOUD_RUN_SERVICE" "${P[@]}" >/dev/null 2>&1; then
+  echo "No Cloud Run service $CLOUD_RUN_SERVICE: apply infra/envs/production/ first" >&2
+  exit 1
+fi
 
-gcloud run services replace "$spec" --project "$GCP_PROJECT_ID" --region "$GCP_REGION"
-gcloud run services describe "$CLOUD_RUN_SERVICE" --project "$GCP_PROJECT_ID" \
-  --region "$GCP_REGION" --format 'value(status.url)'
+gcloud run deploy "$CLOUD_RUN_SERVICE" "${P[@]}" --image "$IMAGE" --quiet
+# After a rollback, traffic is pinned to the earlier revision: the new one takes it all
+gcloud run services update-traffic "$CLOUD_RUN_SERVICE" "${P[@]}" --to-latest --quiet
+gcloud run services describe "$CLOUD_RUN_SERVICE" "${P[@]}" --format 'value(status.url)'

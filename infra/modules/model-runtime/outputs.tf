@@ -4,7 +4,8 @@ output "deploy" {
     region             = var.region
     docker_repository  = google_artifact_registry_repository.images.repository_id
     generic_repository = google_artifact_registry_repository.champions.repository_id
-    service            = "pantrypath-model-server" # made by ml/serving/deploy.sh
+    service            = google_cloud_run_v2_service.model_server.name
+    url                = google_cloud_run_v2_service.model_server.uri
     service_account    = google_service_account.runtime.email
   }
 }
