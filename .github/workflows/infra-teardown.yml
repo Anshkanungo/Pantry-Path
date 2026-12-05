@@ -6,9 +6,9 @@ name: Tear down environment
 #              month, are what's left), scales the app to zero and stops its database
 #              (its storage is still billed). Everything stays, so the next deploys pick
 #              up where they left off.
-#   - destroy: deletes the app's Cloud Run service and migrations job, stops its database,
-#              then `terraform destroy` of infra/envs/<environment>/: everything there,
-#              including Airflow's database (the disk's daily snapshots outlive it, 7
+#   - destroy: stops the app's database, then `terraform destroy` of
+#              infra/envs/<environment>/: everything there, including the app's and the
+#              model server's Cloud Run services and Airflow's database (the disk's daily snapshots outlive it, 7
 #              days). The next deploy starts Airflow from scratch.
 # What's in infra/bootstrap/ is never deleted: CI's login, the Terraform state, the DVC
 # bucket with its data versions, and the app's database (accounts, preferences, lists)
@@ -47,8 +47,7 @@ permissions:
 
 env:
   REGION: us-east1
-  APP_SERVICE: pantrypath-app       # backend/deploy/deploy.sh
-  MIGRATE_JOB: pantrypath-migrate
+  APP_SERVICE: pantrypath-app       # infra/modules/app-runtime
   DB_INSTANCE: pantrypath-db        # infra/modules/app-database
 
 jobs:
@@ -92,10 +91,9 @@ jobs:
 
       - run: terraform init -input=false
 
-      # The app's service and job aren't in Terraform's state (deploy.sh makes them), so
-      # they're scaled down or deleted here. Either may not exist yet. The model server is
-      # in Terraform (infra/modules/model-runtime): the destroy below removes it, and it
-      # already scales to zero, so stop leaves it.
+      # Whether the app runs is left out of Terraform (infra/modules/app-runtime): stop
+      # scales it to zero here, and the next deploy (backend/deploy/deploy.sh) back to one.
+      # It may not exist yet. The model server already scales to zero.
       - name: Scale the app to zero
         if: inputs.action == 'stop'
         env:
@@ -104,18 +102,6 @@ jobs:
           if gcloud run services describe "$APP_SERVICE" --project "$PROJECT" --region "$REGION" >/dev/null 2>&1; then
             gcloud run services update "$APP_SERVICE" --project "$PROJECT" --region "$REGION" \
               --min-instances 0 --quiet
-          fi
-
-      - name: Delete the app
-        if: inputs.action == 'destroy'
-        env:
-          PROJECT: ${{ steps.gcp.outputs.project }}
-        run: |
-          if gcloud run services describe "$APP_SERVICE" --project "$PROJECT" --region "$REGION" >/dev/null 2>&1; then
-            gcloud run services delete "$APP_SERVICE" --project "$PROJECT" --region "$REGION" --quiet
-          fi
-          if gcloud run jobs describe "$MIGRATE_JOB" --project "$PROJECT" --region "$REGION" >/dev/null 2>&1; then
-            gcloud run jobs delete "$MIGRATE_JOB" --project "$PROJECT" --region "$REGION" --quiet
           fi
 
       # Stopped, never deleted: it's in infra/bootstrap/. deploy-app.yml starts it again.

@@ -1,85 +1,46 @@
 #!/usr/bin/env bash
 # Deploy an app image to an environment: the migrations (a Cloud Run job) first, then a
-# new revision of the service, then a smoke test. If the smoke test fails, traffic goes
-# back to the previous revision (migrations are not undone: keep them backward compatible).
-# CI runs it (.github/workflows/deploy-app.yml); by hand, with the values from
-# `terraform output -json app` in infra/envs/<environment>/:
+# new revision of the service with all traffic, then a smoke test. If the smoke test
+# fails, traffic goes back to the previous revision (migrations are not undone: keep them
+# backward compatible).
+#
+# The service, the job and their settings (scaling, secrets, mode, model server, network)
+# are Terraform's: infra/modules/app-runtime. This only changes the image, which Terraform
+# leaves alone, and starts the app (one instance) if infra-teardown.yml's stop scaled it to
+# zero. Apply infra/envs/<environment>/ first; the values come from `terraform output app`.
+# CI runs it (.github/workflows/deploy-app.yml); by hand:
 #
 #   GCP_PROJECT_ID=... GCP_REGION=us-east1 IMAGE=<region>-docker.pkg.dev/.../app:<tag> \
-#   CLOUD_SQL_INSTANCE=<project>:<region>:<instance> \
-#   APP_SERVICE_ACCOUNT=... MIGRATE_SERVICE_ACCOUNT=... VPC_NETWORK=... VPC_SUBNETWORK=... \
-#   backend/deploy/deploy.sh
+#     backend/deploy/deploy.sh
 #
-# Optional: APP_MODE (demo or live, default demo); for live mode MODEL_SERVER_URL,
-# APP_USER_AGENT.
-#
-# Needs: gcloud (authenticated), envsubst, curl.
+# Needs: gcloud (authenticated), curl.
 set -euo pipefail
 : "${GCP_PROJECT_ID:?set GCP_PROJECT_ID}" "${GCP_REGION:?set GCP_REGION}" "${IMAGE:?set IMAGE}"
-: "${CLOUD_SQL_INSTANCE:?set CLOUD_SQL_INSTANCE (project:region:instance)}"
-: "${APP_SERVICE_ACCOUNT:?set APP_SERVICE_ACCOUNT}"
-: "${MIGRATE_SERVICE_ACCOUNT:?set MIGRATE_SERVICE_ACCOUNT}"
-: "${VPC_NETWORK:?set VPC_NETWORK}" "${VPC_SUBNETWORK:?set VPC_SUBNETWORK}"
-export APP_SERVICE="${APP_SERVICE:-pantrypath-app}"
-export MIGRATE_JOB="${MIGRATE_JOB:-pantrypath-migrate}"
-# Live mode's settings, optional while the app runs in demo mode: the model server's URL
-# and the user agent sent to Open Food Facts / Nominatim (deploy-app.yml passes the
-# environment's MODEL_SERVER_URL and APP_USER_AGENT variables)
-export MODEL_SERVER_URL="${MODEL_SERVER_URL:-}" APP_USER_AGENT="${APP_USER_AGENT:-}"
-# demo or live (deploy-app.yml passes the environment's APP_MODE variable)
-export APP_MODE="${APP_MODE:-demo}"
-[[ "$APP_MODE" == demo || "$APP_MODE" == live ]] || { echo "APP_MODE must be demo or live, not '$APP_MODE'" >&2; exit 1; }
-export GCP_REGION IMAGE CLOUD_SQL_INSTANCE APP_SERVICE_ACCOUNT MIGRATE_SERVICE_ACCOUNT
-export VPC_NETWORK VPC_SUBNETWORK
-
-here="$(cd "$(dirname "$0")" && pwd)"
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+APP_SERVICE="${APP_SERVICE:-pantrypath-app}"
+MIGRATE_JOB="${MIGRATE_JOB:-pantrypath-migrate}"
 P=(--project "$GCP_PROJECT_ID" --region "$GCP_REGION")
 
-# The store API keys live mode reads (infra/modules/airflow-secrets): an env entry for each
-# secret that has a value. Cloud Run refuses a revision referencing a secret with none, and
-# the values are added by hand, so an unset key is left out with a warning.
-STORE_SECRET_ENV=""
-for pair in KROGER_CLIENT_ID=kroger-client-id KROGER_CLIENT_SECRET=kroger-client-secret \
-            REDCIRCLE_API_KEY=redcircle-api-key; do
-  var="${pair%%=*}" secret="${pair#*=}"
-  if [[ -n "$(gcloud secrets versions list "$secret" --project "$GCP_PROJECT_ID" \
-        --filter state=enabled --limit 1 --format 'value(name)' 2>/dev/null)" ]]; then
-    STORE_SECRET_ENV+="            - name: $var
-              valueFrom:
-                secretKeyRef:
-                  name: $secret
-                  key: latest
-"
-  else
-    echo "warning: secret $secret has no value; $var is left out (live mode needs it)" >&2
+# `gcloud run deploy` would create a missing service with default settings
+for kind in services jobs; do
+  name=$([[ $kind == services ]] && echo "$APP_SERVICE" || echo "$MIGRATE_JOB")
+  if ! gcloud run "$kind" describe "$name" "${P[@]}" >/dev/null 2>&1; then
+    echo "No Cloud Run ${kind%s} $name: apply infra/envs/<environment>/ first" >&2
+    exit 1
   fi
 done
-export STORE_SECRET_ENV
-
-# Only these variables are filled in, so nothing else in the specs is touched
-render() {
-  envsubst '${APP_SERVICE} ${MIGRATE_JOB} ${GCP_REGION} ${IMAGE} ${CLOUD_SQL_INSTANCE} ${APP_SERVICE_ACCOUNT} ${MIGRATE_SERVICE_ACCOUNT} ${MODEL_SERVER_URL} ${APP_USER_AGENT} ${STORE_SECRET_ENV} ${APP_MODE} ${VPC_NETWORK} ${VPC_SUBNETWORK}' \
-    < "$here/$1" > "$tmp/$1"
-}
 
 echo "== Migrations ($MIGRATE_JOB)"
-render migrate-job.yaml
-gcloud run jobs replace "$tmp/migrate-job.yaml" "${P[@]}" --quiet
+gcloud run jobs update "$MIGRATE_JOB" "${P[@]}" --image "$IMAGE" --quiet
 gcloud run jobs execute "$MIGRATE_JOB" "${P[@]}" --wait
 
 echo "== New revision of $APP_SERVICE"
 previous="$(gcloud run services describe "$APP_SERVICE" "${P[@]}" \
-  --format 'value(status.latestReadyRevisionName)' 2>/dev/null || true)"
-render service.yaml
+  --format 'value(status.latestReadyRevisionName)')"
 # Waits until the revision is ready (its startup probe passed) or fails; a failed revision
-# never gets traffic
-gcloud run services replace "$tmp/service.yaml" "${P[@]}" --quiet
-# Anyone may open the app; the API has its own logins. An organization policy that
-# restricts allUsers (domain-restricted sharing) makes this fail: the app is then private.
-gcloud run services add-iam-policy-binding "$APP_SERVICE" "${P[@]}" \
-  --member allUsers --role roles/run.invoker --quiet >/dev/null
+# never gets traffic. One instance, always on (also after a stop scaled it to zero).
+gcloud run deploy "$APP_SERVICE" "${P[@]}" --image "$IMAGE" --min-instances 1 --quiet
+# After a rollback, traffic is pinned to the earlier revision: the new one takes it all
+gcloud run services update-traffic "$APP_SERVICE" "${P[@]}" --to-latest --quiet
 url="$(gcloud run services describe "$APP_SERVICE" "${P[@]}" --format 'value(status.url)')"
 
 echo "== Smoke test: $url"
