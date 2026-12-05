@@ -14,8 +14,8 @@ infra/
 │   ├── dvc-access/           who may read and write it
 │   ├── app-database/         the app's Cloud SQL Postgres and its secrets
 │   ├── app-runtime/          the app's image repository and service accounts
-│   ├── model-runtime/        the model server's image and champion repositories,
-│   │                         its service account and who may call it
+│   ├── model-runtime/        the model server: its Cloud Run service, image and
+│   │                         champion repositories, service account and callers
 │   └── github-ci/            CI's login (workload identity federation) and account,
 │                             and an environment's state bucket
 ├── bootstrap/

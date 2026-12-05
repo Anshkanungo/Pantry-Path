@@ -152,7 +152,7 @@ def _post_json(url: str, *, body: dict, model: str, settings: dict[str, Any],
 
     A read timeout (the server took the request but no reply came in time) is tried at
     most read_timeout_attempts times, within max_attempts. So is an HTTP 504: Cloud Run's
-    request timeout (serving/cloudrun.yaml) is below timeout_s, so it fires first.
+    request timeout (infra/modules/model-runtime) is below timeout_s, so it fires first.
     """
     attempts = int(settings.get("max_attempts", 4))
     read_timeout_attempts = int(settings.get("read_timeout_attempts", attempts))

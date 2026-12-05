@@ -1,12 +1,12 @@
-# What the model server (Ollama serving the champion model on CPU, ml/serving/) runs with:
-# its image repository, the repository of champion records, its service account and who
-# may call it. Lives with the environment (infra/envs/), so a destroy removes it.
+# The model server (Ollama serving the champion model on CPU, ml/serving/): its Cloud Run
+# service and settings, its image repository, the repository of champion records, its
+# service account and who may call it. Lives with the environment (infra/envs/), so a
+# destroy removes it.
 #
-# The Cloud Run service isn't a Terraform resource: the release in
-# .github/workflows/model-pipeline.yml (ml/serving/deploy.sh) creates or updates it with
-# each image, like backend/deploy/deploy.sh does for the app. infra-teardown.yml deletes
-# it before a destroy. CI deploys as pp-github-ci (../github-ci/), which owns the project:
-# it needs no grant here.
+# Terraform owns the service but not what each release changes: the image (the release in
+# .github/workflows/model-pipeline.yml deploys a new one with ml/serving/deploy.sh) and the
+# traffic split (rollback.sh sends traffic back to an earlier revision). CI deploys as
+# pp-github-ci (../github-ci/), which owns the project: it needs no grant here.
 
 # ---- Repositories ----
 
@@ -61,13 +61,70 @@ resource "google_project_iam_member" "runtime" {
   member  = google_service_account.runtime.member
 }
 
+# ---- Service ----
+
+# Sized for a 4B model at 4-bit on CPU: about 2.5 GB of weights plus the KV cache
+resource "google_cloud_run_v2_service" "model_server" {
+  name                = "pantrypath-model-server"
+  location            = var.region
+  ingress             = "INGRESS_TRAFFIC_ALL" # private all the same: callers need an identity token
+  deletion_protection = false                 # a destroy of the environment removes it
+
+  template {
+    service_account                  = google_service_account.runtime.email
+    execution_environment            = "EXECUTION_ENVIRONMENT_GEN2"
+    max_instance_request_concurrency = 1      # one generation at a time per instance
+    timeout                          = "600s" # a slow CPU reply; below the client's timeout_s
+
+    scaling {
+      min_instance_count = 0 # scales to zero when idle
+      max_instance_count = 2
+    }
+
+    containers {
+      # Only until the first release: deploy.sh sets the champion's image, which
+      # Terraform then leaves alone (ignore_changes below)
+      image = "us-docker.pkg.dev/cloudrun/container/hello"
+      ports {
+        name           = "http1"
+        container_port = 8080
+      }
+      resources {
+        limits = {
+          cpu    = "4"
+          memory = "8Gi"
+        }
+        cpu_idle          = true # CPU only while a request is served (scales to zero anyway)
+        startup_cpu_boost = true
+      }
+      startup_probe {
+        period_seconds    = 5
+        failure_threshold = 24 # up to 2 minutes to load the model
+        timeout_seconds   = 1
+        tcp_socket {
+          port = 8080
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    ignore_changes = [
+      template[0].containers[0].image, # each release's image (deploy.sh)
+      traffic,                         # rollback.sh's traffic split
+      client,                          # set by gcloud on every deploy
+      client_version,
+    ]
+  }
+}
+
 # ---- Callers ----
 
-# The service is private (callers need an identity token). It isn't in Terraform, so its
-# callers are granted on the project; the only other Cloud Run service is the app itself.
-resource "google_project_iam_member" "invoker" {
+resource "google_cloud_run_v2_service_iam_member" "invoker" {
   for_each = var.invokers
   project  = var.project_id
+  location = google_cloud_run_v2_service.model_server.location
+  name     = google_cloud_run_v2_service.model_server.name
   role     = "roles/run.invoker"
   member   = each.value
 }

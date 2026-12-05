@@ -8,8 +8,8 @@ name: Model pipeline
 # Release, by hand only, from main: Actions -> Model pipeline -> Run workflow with
 # "release" ticked, or
 #   gh workflow run model-pipeline.yml --ref main -f release=true
-# It applies infra/envs/production/ (the model server's repositories and account:
-# infra/modules/model-runtime), pushes the committed champion's image to Artifact
+# It applies infra/envs/production/ (the model server's Cloud Run service, repositories
+# and account: infra/modules/model-runtime), pushes the committed champion's image to Artifact
 # Registry, deploys a new Cloud Run revision, smoke-tests it and rolls back automatically
 # if it fails. It logs in as production's pp-github-ci (.github/actions/gcp-login), which
 # GCP accepts only from main in the production environment.
@@ -214,8 +214,9 @@ jobs:
         with:
           terraform_version: "~1.15.0"
           terraform_wrapper: false   # plain stdout, for `terraform output` below
-      # The model server's repositories and account (infra/modules/model-runtime). The
-      # Airflow VM is left running or stopped, as it was (as in deploy-app.yml).
+      # The model server's service, settings, repositories and account
+      # (infra/modules/model-runtime). The Airflow VM is left running or stopped, as it
+      # was (as in deploy-app.yml).
       - name: Apply production's Terraform
         working-directory: infra/envs/production
         env:
@@ -232,7 +233,6 @@ jobs:
             echo "AR_DOCKER_REPO=$(jq -r .docker_repository <<<"$model")"
             echo "AR_GENERIC_REPO=$(jq -r .generic_repository <<<"$model")"
             echo "CLOUD_RUN_SERVICE=$(jq -r .service <<<"$model")"
-            echo "RUN_SERVICE_ACCOUNT=$(jq -r .service_account <<<"$model")"
           } >> "$GITHUB_ENV"
       - uses: actions/setup-python@v7
         with:
@@ -267,6 +267,7 @@ jobs:
             python -m pantrypath_ml.registry push-champion
             echo "pushed=true" >> "$GITHUB_OUTPUT"
           fi
+      # Only the image: the service's settings are Terraform's (applied above)
       - name: Deploy a new Cloud Run revision (the previous one stays for rollback)
         id: deploy
         env:
