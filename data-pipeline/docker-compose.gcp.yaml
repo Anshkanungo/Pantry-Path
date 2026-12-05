@@ -4,9 +4,26 @@
 #
 # Local development doesn't use this file: plain `docker compose up` keeps the named volume.
 
+# Every container's output goes to Cloud Logging (Logs Explorer: resource type "VM
+# Instance", log name gcplogs-docker-driver), with the Compose service as a label:
+#   logName:"gcplogs-docker-driver"
+#   labels."com.docker.compose.service"="airflow-scheduler"
+# The driver finds the project, instance and zone from the VM's metadata, and writes as
+# the VM's service account (roles/logging.logWriter, infra/modules/airflow-vm).
+# `docker compose logs` keeps working: Docker also keeps a local copy (dual logging).
+# non-blocking: if Cloud Logging is slow or unreachable, lines are dropped once the
+# 4 MB buffer fills, instead of stalling the container.
+x-gcp-logging: &gcp-logging
+  driver: gcplogs
+  options:
+    labels: com.docker.compose.service
+    mode: non-blocking
+    max-buffer-size: 4m
+
 services:
   # Tasks run in the scheduler (LocalExecutor); airflow-cli is for ad-hoc runs
   airflow-scheduler:
+    logging: *gcp-logging
     environment:
       # Tasks the LocalExecutor runs at once (default 32, each its own process). Sized
       # for the VM's 2 vCPUs: room for the LLM step's 4 parallel calls (llm.concurrency
@@ -23,13 +40,24 @@ services:
       KROGER_CLIENT_SECRET: ${KROGER_CLIENT_SECRET:-}
       REDCIRCLE_API_KEY: ${REDCIRCLE_API_KEY:-}
   airflow-cli:
+    logging: *gcp-logging
     environment:
       PANTRYPATH_DVC_REMOTE: ${PANTRYPATH_DVC_REMOTE:?run compose through scripts/gcp-compose.sh}
       KROGER_CLIENT_ID: ${KROGER_CLIENT_ID:-}
       KROGER_CLIENT_SECRET: ${KROGER_CLIENT_SECRET:-}
       REDCIRCLE_API_KEY: ${REDCIRCLE_API_KEY:-}
 
+  airflow-apiserver:
+    logging: *gcp-logging
+  airflow-dag-processor:
+    logging: *gcp-logging
+  airflow-triggerer:
+    logging: *gcp-logging
+  airflow-init:
+    logging: *gcp-logging
+
   postgres:
+    logging: *gcp-logging
     volumes:
       # Postgres data on the VM's persistent data disk, mounted at /mnt/disks/data by the
       # startup script (infra/modules/airflow-vm/scripts/airflow-vm-startup.sh). Compose merges volumes by
