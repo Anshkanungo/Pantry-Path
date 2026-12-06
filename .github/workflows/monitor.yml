@@ -38,12 +38,6 @@ on:
         description: Run the decay check (the CI evaluation, about 10 minutes)
         type: boolean
         default: true
-  # Tries the monitor on its own pull request (simulate=data_shift, evaluate=false; the step  # TEMPORARY: remove before merging
-  # "Pull request: simulate data_shift" below sets them)  # TEMPORARY: remove before merging
-  pull_request:  # TEMPORARY: remove before merging
-    paths:  # TEMPORARY: remove before merging
-      - ".github/workflows/monitor.yml"  # TEMPORARY: remove before merging
-      - "ml/src/pantrypath_ml/monitor.py"  # TEMPORARY: remove before merging
 
 permissions:
   contents: read
@@ -75,13 +69,6 @@ jobs:
       # the run's own branch (on a pull request GITHUB_REF_NAME is "<number>/merge")
       REF: ${{ github.head_ref || github.ref_name }}
     steps:
-      # Overrides the job's SIMULATE and EVALUATE for the steps after it  # TEMPORARY: remove before merging
-      - name: "Pull request: simulate data_shift, no evaluation"  # TEMPORARY: remove before merging
-        if: github.event_name == 'pull_request'  # TEMPORARY: remove before merging
-        working-directory: .  # TEMPORARY: remove before merging
-        run: |  # TEMPORARY: remove before merging
-          echo "SIMULATE=data_shift" >> "$GITHUB_ENV"  # TEMPORARY: remove before merging
-          echo "EVALUATE=false" >> "$GITHUB_ENV"  # TEMPORARY: remove before merging
       # Full history: data_shift reads the files at the champion's commit
       - uses: actions/checkout@v7
         with:
