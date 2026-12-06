@@ -49,12 +49,12 @@ Large datasets are not stored in git. They are versioned with DVC.
 - `data-pipeline/` - Airflow data pipeline: dish catalog, Open Food Facts allergen snapshot, request flow that writes `result.json` (see [data-pipeline/README.md](data-pipeline/README.md) and [docs/data-pipeline-handoff.md](docs/data-pipeline-handoff.md))
 - `shared/` - `pantrypath_core` package used by the pipeline and the backend: diet rules, `result.json` contract, catalog models
 - `evals/`, `tests/` - model evaluations; rule, contract and conversation tests
-- `infra/` - GCP deployment configuration
-- `docs/` - project plan and architecture diagrams
+- `infra/` - GCP deployment configuration (Terraform; see [infra/README.md](infra/README.md))
+- `docs/` - project plan, architecture diagrams, reports and the [deployment guide](docs/deployment.md)
 
 ## Installation
 
-The data pipeline is set up and run on its own, with Airflow: see [data-pipeline/README.md](data-pipeline/README.md). The steps below are for the app.
+The data pipeline is set up and run on its own, with Airflow: see [data-pipeline/README.md](data-pipeline/README.md). The steps below are for the app on your machine. To deploy everything to Google Cloud and check the deployment, follow [docs/deployment.md](docs/deployment.md).
 
 Prerequisites: Python 3.12, Node.js 20+ and Git. For live mode, also Ollama for local development, or a GPU machine with vLLM.
 
