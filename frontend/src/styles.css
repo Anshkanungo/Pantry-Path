@@ -22,6 +22,8 @@
   --radius: 14px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --logo-tile: #ece6d9;
+  --logo-tagline: #4f5a54;
   color-scheme: light;
 }
 
@@ -46,6 +48,7 @@
     --info-soft: #182a36;
     --info: #8fbfdf;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 4px 16px rgba(0, 0, 0, 0.25);
+    --logo-tagline: #9aa8a1;
     color-scheme: dark;
   }
 }
@@ -324,8 +327,81 @@ em {
   text-align: center;
 }
 
-.splash h1 {
-  font-family: var(--font-display);
+.splash-logo {
+  justify-self: center;
+  width: 100%;
+  max-width: 300px;
+}
+
+.splash-mark {
+  justify-self: center;
+  width: 64px;
+  height: 64px;
+}
+
+/* ---------------------------------------------------------------- logo */
+
+/* The logo (logo.tsx) keeps its own colours. The mark's dark greens need a light ground, so in
+   dark mode it sits on the logo's beige tile: the box keeps its size and the mark shrinks in it */
+.logo-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 24%;
+}
+
+.logo-mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  .logo-mark {
+    background: var(--logo-tile);
+  }
+
+  .logo-mark svg {
+    width: 78%;
+    height: 78%;
+  }
+}
+
+.logo-ink {
+  fill: var(--text);
+}
+
+.logo-green {
+  fill: var(--primary);
+}
+
+.logo-tagline {
+  fill: var(--logo-tagline);
+}
+
+/* The whole logo: the mark is 256 of its 712 units, the words the other 456. Cap its width with
+   a max-width in px: without one, grid and flex sizing count its SVGs at their 300px default */
+.logo {
+  display: flex;
+  align-items: center;
+}
+
+.logo > .logo-mark {
+  width: 35.955%;
+  aspect-ratio: 1;
+}
+
+.logo-words {
+  display: block;
+  width: 64.045%;
+  height: auto;
+}
+
+.logo-wordmark {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 24px;
 }
 
 /* ---------------------------------------------------------------- sidebar */
@@ -349,20 +425,12 @@ em {
 }
 
 .brand-mark {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: var(--primary);
-  color: var(--primary-ink);
+  width: 38px;
+  height: 38px;
 }
 
-.brand-name {
-  flex: 1;
-  font-family: var(--font-display);
-  font-size: 21px;
-  font-weight: 700;
+.brand .logo-wordmark {
+  margin-right: auto;
 }
 
 .eyebrow {
@@ -540,13 +608,8 @@ em {
 }
 
 .welcome-mark {
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 16px;
-  background: var(--primary-soft);
-  color: var(--primary);
+  width: 76px;
+  height: 76px;
 }
 
 .profile-hint {
@@ -595,15 +658,9 @@ em {
 }
 
 .assistant-mark {
-  display: grid;
-  place-items: center;
   width: 30px;
   height: 30px;
-  flex: none;
   margin-top: 2px;
-  border-radius: 9px;
-  background: var(--primary-soft);
-  color: var(--primary);
 }
 
 .bubble {
@@ -1023,10 +1080,9 @@ p.callout {
   box-shadow: var(--shadow);
 }
 
-.auth-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.auth-logo {
+  width: 100%;
+  max-width: 340px;
 }
 
 .auth-title {

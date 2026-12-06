@@ -39,6 +39,7 @@ The app needs a backend with guided builds and saved lists (the API in `backend/
 | `src/offline.ts` | The device's copies of lists and start-up data, the offline tick queue, clearing them on logout |
 | `src/types.ts` | The backend's shapes. `Result` follows the `result.json` contract (`docs/result-v1.schema.json`), `Answer` is A3's answer; `BuildData`, `ProductChoice`, `SavedList` are the build and list shapes |
 | `src/format.ts` | Labels, numbers, links, aisle text |
+| `src/logo.tsx` | The logo as inline SVG, traced from the artwork: the mark, "Pantry Path" on one line, and the whole logo with its tagline. The words take the theme's colours; in dark mode the mark sits on the logo's beige tile |
 | `src/components/AuthScreen.tsx` | Log in and create an account |
 | `src/components/PreferencesDialog.tsx` | Food preferences (also the onboarding after sign-up), favourite brands, password change, account deletion |
 | `src/components/Sidebar.tsx` | The logged-in user, new chat, the chat list, My lists |
@@ -52,4 +53,5 @@ The app needs a backend with guided builds and saved lists (the API in `backend/
 | `src/components/Panels.tsx` | Stores and All products, behind the list's buttons |
 | `src/components/controls.tsx` | Chips and segmented controls |
 | `src/styles.css` | All styles; colors are CSS variables with a dark set |
-| `public/sw.js`, `public/manifest.webmanifest`, `public/icon-*.png` | The service worker (the app's own files only, never `/api`), and the home-screen app |
+| `public/sw.js`, `public/manifest.webmanifest`, `public/icon-*.png`, `public/favicon.svg` | The service worker (the app's own files only, never `/api`), and the home-screen app. The icons show the logo's mark on its beige tile |
+| `public/logo.svg` | The whole logo on its beige card, as one file for docs, slides and READMEs (delete its first `rect` for a transparent background). The app draws its logo from `src/logo.tsx` |

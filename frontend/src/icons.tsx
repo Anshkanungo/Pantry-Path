@@ -22,12 +22,6 @@ function Icon({ children, size = 18, ...rest }: SVGProps<SVGSVGElement> & { size
 
 type P = SVGProps<SVGSVGElement> & { size?: number };
 
-export const LeafIcon = (p: P) => (
-  <Icon {...p}>
-    <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z" />
-    <path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" />
-  </Icon>
-);
 export const PlusIcon = (p: P) => (
   <Icon {...p}>
     <path d="M12 5v14M5 12h14" />

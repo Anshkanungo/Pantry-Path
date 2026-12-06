@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { AppConfig, BuildAction, BuildData, Message, SearchRequest, Session, User } from "../types";
 import { cap } from "../format";
-import { AlertIcon, LeafIcon, MenuIcon, SendIcon } from "../icons";
+import { AlertIcon, MenuIcon, SendIcon } from "../icons";
+import { LogoMark } from "../logo";
 import { BuildCard } from "./BuildCard";
 import { ConfirmCard } from "./ConfirmCard";
 import { SearchCard } from "./SearchCard";
@@ -104,9 +105,7 @@ export function ChatView({
         <div className="messages-inner">
           {empty && (
             <div className="welcome">
-              <span className="welcome-mark">
-                <LeafIcon size={28} />
-              </span>
+              <LogoMark className="welcome-mark" />
               <h2>What do you feel like cooking?</h2>
               <p className="muted">
                 Name a dish. I'll adapt it to your diet, check every product's label at nearby stores and
@@ -277,9 +276,7 @@ function MessageView({
   }
   return (
     <div className={`bubble-row assistant${message.kind === "text" || message.kind === "error" ? "" : " wide"}`}>
-      <span className="assistant-mark" aria-hidden="true">
-        <LeafIcon size={16} />
-      </span>
+      <LogoMark className="assistant-mark" />
       {body}
     </div>
   );

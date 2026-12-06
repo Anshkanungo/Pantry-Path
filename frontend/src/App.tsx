@@ -18,6 +18,7 @@ import { PreferencesDialog } from "./components/PreferencesDialog";
 import { SavedListPage } from "./components/SavedListPage";
 import { Sidebar } from "./components/Sidebar";
 import { XIcon } from "./icons";
+import { Logo, LogoMark } from "./logo";
 import {
   LISTS_CHANGED,
   clearBoot,
@@ -281,7 +282,9 @@ export default function App() {
   if (loadError) {
     return (
       <div className="splash">
-        <h1>Pantry Path</h1>
+        <h1 className="splash-logo">
+          <Logo />
+        </h1>
         <p className="form-error">{loadError}</p>
         <p className="muted">
           Start the backend: <code>cd backend && uvicorn app.main:app --reload</code>
@@ -295,6 +298,7 @@ export default function App() {
   if (booting || !config) {
     return (
       <div className="splash">
+        <LogoMark className="splash-mark" />
         <p className="muted">Loading Pantry Path…</p>
       </div>
     );

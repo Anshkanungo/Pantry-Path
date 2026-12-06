@@ -2,7 +2,7 @@
 // It never touches /api: lists are kept by the app itself (src/offline.ts), and store data
 // (Kroger's) is never cached anywhere. Pages: network first, the cached copy offline.
 // Built assets (hashed names): cache first.
-const CACHE = "pantrypath-app-v1";
+const CACHE = "pantrypath-app-v2"; // a new name replaces the old copies (v2: the new logo and icons)
 const SHELL = ["/", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png"];
 
 self.addEventListener("install", (event) => {

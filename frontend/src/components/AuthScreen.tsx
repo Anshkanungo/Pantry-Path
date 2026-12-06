@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../api";
 import type { AppConfig, User } from "../types";
-import { AlertIcon, InfoIcon, LeafIcon } from "../icons";
+import { AlertIcon, InfoIcon } from "../icons";
+import { Logo } from "../logo";
 
 type Mode = "login" | "register";
 const USERNAME = /^[a-z0-9][a-z0-9._-]{2,31}$/; // the backend's rule (schemas.py)
@@ -57,13 +58,8 @@ export function AuthScreen({
 
   return (
     <div className="auth">
+      <Logo className="auth-logo" />
       <div className="auth-panel">
-        <div className="auth-brand">
-          <span className="brand-mark">
-            <LeafIcon size={20} />
-          </span>
-          <span className="brand-name">Pantry Path</span>
-        </div>
         <div>
           <h1 className="auth-title">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
           <p className="muted">

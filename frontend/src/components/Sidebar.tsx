@@ -1,6 +1,7 @@
 import type { AppConfig, Preferences, SavedListSummary, SessionSummary, User } from "../types";
 import { cap, joinWords, labelOf, relativeTime } from "../format";
-import { LeafIcon, LogOutIcon, PlusIcon, SlidersIcon, TrashIcon, XIcon } from "../icons";
+import { LogOutIcon, PlusIcon, SlidersIcon, TrashIcon, XIcon } from "../icons";
+import { LogoMark, Wordmark } from "../logo";
 
 export function preferencesLine(config: AppConfig | null, prefs: Preferences): string {
   const parts: string[] = [];
@@ -43,10 +44,8 @@ export function Sidebar({
   return (
     <aside className="sidebar" aria-label="Your account and chats">
       <div className="brand">
-        <span className="brand-mark">
-          <LeafIcon size={20} />
-        </span>
-        <span className="brand-name">Pantry Path</span>
+        <LogoMark className="brand-mark" />
+        <Wordmark />
         <button className="icon-btn only-mobile" onClick={onClose} aria-label="Close menu">
           <XIcon />
         </button>
