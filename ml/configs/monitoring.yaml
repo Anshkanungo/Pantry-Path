@@ -1,0 +1,37 @@
+# The model monitor (.github/workflows/monitor.yml, pantrypath_ml.monitor): when the
+# deployed champion is checked again. A check that fires starts the model pipeline
+# (evaluation and selection, release off) and sends an alert. Retraining here means
+# re-running evaluation and selection on the pre-trained model; no weights are trained.
+
+# Data shift: the data now against the data at the champion's commit
+# (registry/champion.json git_commit). Read from Git only: no DVC pull.
+data_shift:
+  # Catalog pointers whose DVC hash (the md5 in the .dvc file) is compared. Any change
+  # fires: the champion was evaluated on other data.
+  catalog:
+    - data-pipeline/data/processed/dish_profiles.json.dvc
+    - data-pipeline/data/processed/pantrypath.sqlite.dvc
+  # The data pipeline's statistics (committed with the .dvc pointers), compared with
+  # drift.py's checks: row counts, missing-value, evidence and allergen rates, the catalog's
+  # cuisine mix. The data pipeline's own check compares each run with the run before
+  # (data-pipeline/config/pipeline.yaml `drift`). This one compares with the champion's
+  # data, so small changes that add up over several runs are caught too. It uses the same
+  # starting values.
+  stats: data-pipeline/reports/stats.json
+  thresholds:
+    warn_row_change: 0.10       # a table's row count moved more than 10%
+    fail_row_change: 0.30       # more than 30%
+    warn_rate_shift: 0.05       # a rate moved more than 5 points
+  # drift.py statuses that fire: [failed] for large row-count changes only, or
+  # [warning, failed] for any change over a threshold
+  fire_on: [warning, failed]
+
+# Decay: the champion on the CI evaluation slice (gates.yaml `ci`: a seeded sample of the
+# dev sets, run on the runner's CPU with Ollama), against gates.yaml's hard gates and the
+# A1 bias gate. These are the same thresholds the model pipeline's evaluate job uses for a
+# proposed setting. Any failed gate fires.
+#
+# A check that can't run (no read access to the DVC bucket, Ollama not starting, the
+# evaluation stopping early) is reported as unavailable, never as a pass. The alert says
+# so, and the monitor's run fails. It doesn't start the model pipeline, which would hit the
+# same problem.
