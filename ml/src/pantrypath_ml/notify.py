@@ -4,8 +4,11 @@ The email side is alerts.send_alert with configs/alerts.yaml (always logged; ema
 ALERT_* are set). Slack gets the same text when SLACK_WEBHOOK_URL is set. Neither ever
 raises: a broken notification must not hide the job's real result.
 
-    python -m pantrypath_ml.notify --event failure|completed|gate_failed \
+    python -m pantrypath_ml.notify --event failure|completed|gate_failed|retrain_triggered \
         --subject "..." [--body-file final.md]
+
+retrain_triggered is the model monitor's (monitor.py): a check fired and the model pipeline
+was started again.
 """
 
 import argparse
@@ -21,7 +24,8 @@ from pantrypath_pipeline.logging_setup import setup_logging
 
 log = logging.getLogger(__name__)
 
-LEVELS = {"failure": "error", "gate_failed": "warning", "completed": "info"}
+LEVELS = {"failure": "error", "gate_failed": "warning", "completed": "info",
+          "retrain_triggered": "warning"}
 
 
 def post_slack(text: str) -> bool:

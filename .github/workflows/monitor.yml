@@ -1,0 +1,244 @@
+name: Model monitor
+
+# Checks the deployed champion again, weekly and by hand, and starts the model pipeline
+# when the data has shifted or the champion has decayed (ml/src/pantrypath_ml/monitor.py,
+# thresholds in ml/configs/monitoring.yaml). Retraining here means re-running evaluation
+# and selection on the pre-trained model; no weights are trained.
+#   - data_shift: the catalog's DVC hashes (the committed .dvc pointers) and the data
+#     pipeline's reports/stats.json, against the champion's commit (registry/champion.json
+#     git_commit), with data-pipeline's drift.py comparisons. From Git only, no DVC pull.
+#   - decay: the champion on the CI evaluation slice (gates.yaml ci: a seeded dev sample,
+#     Ollama on the runner's CPU, about 10 minutes) against gates.yaml. It pulls the dish
+#     catalog with the read-only DVC login (infra/modules/github-dvc-reader). If the login,
+#     the pull, Ollama or the evaluation fails, the check is "unavailable", never a pass:
+#     the alert says so and this run fails.
+# When a check fires, this starts model-pipeline.yml with release off (a release stays by
+# hand: model-pipeline.yml), and sends an alert through pantrypath_ml.notify with the
+# model pipeline's optional secrets (ALERT_EMAIL_TO, ALERT_SMTP_USER, ALERT_SMTP_PASSWORD,
+# SLACK_WEBHOOK_URL; without them the alert is only logged).
+#
+#   gh workflow run monitor.yml                                     # both checks
+#   gh workflow run monitor.yml -f simulate=data_shift              # act as if one fired
+#   gh workflow run monitor.yml -f simulate=decay -f evaluate=false # quick: no evaluation
+
+on:
+  schedule:
+    - cron: "0 13 * * 1"   # Mondays, 13:00 UTC
+  workflow_dispatch:
+    inputs:
+      simulate:
+        description: Act as if this check fired (starts the model pipeline; the alert says it's simulated)
+        type: choice
+        options:
+          - none
+          - data_shift
+          - decay
+        default: none
+      evaluate:
+        description: Run the decay check (the CI evaluation, about 10 minutes)
+        type: boolean
+        default: true
+  # Tries the monitor on its own pull request (simulate=data_shift, evaluate=false; the step  # TEMPORARY: remove before merging
+  # "Pull request: simulate data_shift" below sets them)  # TEMPORARY: remove before merging
+  pull_request:  # TEMPORARY: remove before merging
+    paths:  # TEMPORARY: remove before merging
+      - ".github/workflows/monitor.yml"  # TEMPORARY: remove before merging
+      - "ml/src/pantrypath_ml/monitor.py"  # TEMPORARY: remove before merging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-monitor
+  cancel-in-progress: false
+
+env:
+  OLLAMA_VERSION: "0.40.15"   # as model-pipeline.yml
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write   # the read-only DVC login
+      actions: write    # starts model-pipeline.yml
+    defaults:
+      run:
+        working-directory: ml
+    env:
+      # A scheduled run has no inputs: both checks, nothing simulated
+      SIMULATE: ${{ inputs.simulate || 'none' }}
+      EVALUATE: ${{ github.event_name == 'schedule' || inputs.evaluate }}
+      # The branch to start the model pipeline on: a pull request's head branch, otherwise
+      # the run's own branch (on a pull request GITHUB_REF_NAME is "<number>/merge")
+      REF: ${{ github.head_ref || github.ref_name }}
+    steps:
+      # Overrides the job's SIMULATE and EVALUATE for the steps after it  # TEMPORARY: remove before merging
+      - name: "Pull request: simulate data_shift, no evaluation"  # TEMPORARY: remove before merging
+        if: github.event_name == 'pull_request'  # TEMPORARY: remove before merging
+        working-directory: .  # TEMPORARY: remove before merging
+        run: |  # TEMPORARY: remove before merging
+          echo "SIMULATE=data_shift" >> "$GITHUB_ENV"  # TEMPORARY: remove before merging
+          echo "EVALUATE=false" >> "$GITHUB_ENV"  # TEMPORARY: remove before merging
+      # Full history: data_shift reads the files at the champion's commit
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ml/requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt -e ../shared -e ../data-pipeline -e .
+
+      # ---- decay: the champion on the CI evaluation slice. Each step runs only if the one
+      # before it worked; the Decide step says which one didn't.
+      - name: The champion's setting and model
+        id: champion
+        if: env.EVALUATE == 'true'
+        run: |
+          jq .champion registry/champion.json > "$RUNNER_TEMP/champion-setting.json"
+          echo "model=$(jq -r .champion.models.ollama registry/champion.json)" >> "$GITHUB_OUTPUT"
+      # The values model-pipeline.yml's evaluate job uses (not secret)
+      - name: Log in as the read-only DVC account
+        id: login
+        if: env.EVALUATE == 'true'
+        continue-on-error: true
+        uses: google-github-actions/auth@v2
+        with:
+          project_id: arched-catwalk-516022-d2
+          workload_identity_provider: projects/916247359437/locations/global/workloadIdentityPools/github-dvc-read/providers/github-actions
+          service_account: pp-github-dvc-read@arched-catwalk-516022-d2.iam.gserviceaccount.com
+      - name: Pull the dish catalog (production DVC remote, read only)
+        id: pull
+        if: steps.login.outcome == 'success'
+        continue-on-error: true
+        working-directory: .
+        run: |
+          dvc pull data-pipeline/data/processed/dish_profiles.json.dvc \
+            data-pipeline/data/processed/pantrypath.sqlite.dvc
+      - uses: actions/cache@v4
+        if: steps.pull.outcome == 'success'
+        with:
+          path: ~/.ollama/models
+          key: ollama-${{ steps.champion.outputs.model }}
+      - name: Start Ollama on the runner's CPU
+        id: ollama
+        if: steps.pull.outcome == 'success'
+        continue-on-error: true
+        run: |
+          curl -fsSL https://ollama.com/install.sh | OLLAMA_VERSION="$OLLAMA_VERSION" sh
+          sudo systemctl stop ollama || true
+          OLLAMA_CONTEXT_LENGTH=8192 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for _ in $(seq 1 60); do curl -sf http://127.0.0.1:11434/api/version && break; sleep 2; done
+          ollama pull "${{ steps.champion.outputs.model }}"
+      # Exit 1 on a failed gate: the report is still written, and Decide reads it
+      - name: CI evaluation of the champion
+        id: eval
+        if: steps.ollama.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set +e
+          python -m pantrypath_ml.select final --ci --server ollama --no-mlflow \
+            --proposed "$RUNNER_TEMP/champion-setting.json"
+          status=$?
+          # The newest CI report: the glob sorts by name, and names start with the time
+          final=""
+          for dir in reports/final/*-ci; do [ -d "$dir" ] && final="$dir"; done
+          echo "final=$final" >> "$GITHUB_OUTPUT"
+          exit "$status"
+
+      # ---- data_shift, and the decision
+      - name: Decide
+        id: decide
+        env:
+          LOGIN: ${{ steps.login.outcome }}
+          PULL: ${{ steps.pull.outcome }}
+          OLLAMA: ${{ steps.ollama.outcome }}
+          FINAL: ${{ steps.eval.outputs.final }}
+        run: |
+          if [ "$EVALUATE" != true ]; then
+            decay=(--decay-skipped)
+          elif [ "$LOGIN" != success ]; then
+            decay=(--decay-unavailable "couldn't log in as the read-only DVC account (pp-github-dvc-read)")
+          elif [ "$PULL" != success ]; then
+            decay=(--decay-unavailable "the dish catalog couldn't be pulled from the DVC bucket")
+          elif [ "$OLLAMA" != success ]; then
+            decay=(--decay-unavailable "Ollama didn't start on the runner")
+          elif [ -z "$FINAL" ]; then
+            decay=(--decay-unavailable "the CI evaluation stopped before writing its report")
+          else
+            decay=(--decay-final "$FINAL/final.json")
+          fi
+          simulate=()
+          if [ "$SIMULATE" != none ]; then simulate=(--simulate "$SIMULATE"); fi
+          out="$RUNNER_TEMP/monitor"
+          python -m pantrypath_ml.monitor check "${decay[@]}" "${simulate[@]}" --out "$out" \
+            > "$RUNNER_TEMP/decision.json"
+          decision="$(tail -n 1 "$RUNNER_TEMP/decision.json")"
+          echo "$decision"
+          {
+            echo "dispatch=$(jq -r .dispatch <<<"$decision")"
+            echo "alert=$(jq -r .alert <<<"$decision")"
+            echo "event=$(jq -r '.event // ""' <<<"$decision")"
+            echo "subject=$(jq -r .subject <<<"$decision")"
+            echo "unavailable=$(jq -r '.unavailable | join(", ")' <<<"$decision")"
+            echo "report=$out"
+          } >> "$GITHUB_OUTPUT"
+          cat "$out/monitor.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # Release off: evaluation and selection only. A workflow_dispatch from GITHUB_TOKEN
+      # does start a run (other events from it don't).
+      - name: Start the model pipeline (release off)
+        id: dispatch
+        if: steps.decide.outputs.dispatch == 'true'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run model-pipeline.yml --repo "$GITHUB_REPOSITORY" --ref "$REF" \
+            -f release=false
+          echo "Started model-pipeline.yml on $REF (release off)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Send the alert
+        if: always() && steps.decide.outputs.alert == 'true'
+        env:
+          ALERT_EMAIL_TO: ${{ secrets.ALERT_EMAIL_TO }}
+          ALERT_SMTP_USER: ${{ secrets.ALERT_SMTP_USER }}
+          ALERT_SMTP_PASSWORD: ${{ secrets.ALERT_SMTP_PASSWORD }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          EVENT: ${{ steps.decide.outputs.event }}
+          SUBJECT: ${{ steps.decide.outputs.subject }}
+          REPORT: ${{ steps.decide.outputs.report }}
+          DISPATCH: ${{ steps.dispatch.outcome }}
+        run: |
+          case "$DISPATCH" in
+            success) started="Started: the model pipeline on $REF, release off (Actions -> Model pipeline)" ;;
+            skipped|"") started="Nothing started" ;;
+            *) started="Starting the model pipeline failed: gh workflow run model-pipeline.yml --ref $REF" ;;
+          esac
+          python -m pantrypath_ml.notify --event "$EVENT" --subject "$SUBJECT" \
+            --body "$started
+          $RUN_URL" --body-file "$REPORT/monitor.md"
+
+      # Unavailable is not a pass: the run fails, so it shows up red in Actions
+      - name: Fail when a check couldn't run
+        if: steps.decide.outputs.unavailable != ''
+        env:
+          UNAVAILABLE: ${{ steps.decide.outputs.unavailable }}
+        run: |
+          echo "::error::Not checked: $UNAVAILABLE (the run's summary says why)"
+          exit 1
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: model-monitor
+          path: |
+            ${{ runner.temp }}/monitor/
+            ml/reports/final/*-ci/
+          if-no-files-found: ignore
