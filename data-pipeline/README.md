@@ -197,6 +197,7 @@ data-pipeline/
 - **Not versioned:** the raw downloads (re-downloadable; Food.com's license is unverified, so it isn't redistributed) and `data/interim/` (rebuilt from raw).
 - **One remote** (in `.dvc/config`): `production`, `gs://arched-catwalk-516022-d2-dvc/production/dvcstore`, the private bucket in the production GCP project (`infra/bootstrap/production/`). It's used for every pull and push.
   - The production Airflow VM reads the whole bucket and writes under `production/` with its own service account (`infra/modules/dvc-access`), so its DAG pulls and pushes with no key.
+  - The model pipeline's CI (`evaluate`) reads it, from any branch, as `pp-github-dvc-read`, which can only read it (`infra/modules/github-dvc-reader`).
   - On your machine, `gcloud auth application-default login` with a Google account that can read the bucket, then `dvc pull`. Without access, DVC commands fail: there is no public copy any more.
   - The earlier public bucket (`gs://pantry-path-dvc`) and its version history are no longer used. The versions the committed `.dvc` files point at were already in this bucket, so nothing current was lost.
 - **Comparing versions:** `dvc metrics show` and `dvc metrics diff HEAD~1` compare `reports/stats.json` between commits (row counts, null rates, cuisine counts...).

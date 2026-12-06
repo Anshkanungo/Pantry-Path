@@ -1,4 +1,4 @@
-# What outlives ../../envs/production/: CI's way in (GitHub's login and its account),
+# What outlives ../../envs/production/: CI's ways in (GitHub's logins and their accounts),
 # the environment's Terraform state, its DVC bucket and the app's database. Applied by hand, rarely; nothing
 # in CI changes it, and destroying the environment leaves it alone.
 
@@ -54,6 +54,25 @@ import {
 
 output "dvc_remotes" {
   value = module.dvc_bucket.remotes
+}
+
+# Read-only access to the DVC bucket for CI on any branch: the model pipeline's `evaluate`
+# job pulls the dish catalog with it. Here rather than in ../../envs/production/, so CI
+# can still read the data while the environment is torn down.
+module "github_dvc_reader" {
+  source            = "../../modules/github-dvc-reader"
+  project_id        = "arched-catwalk-516022-d2"
+  github_repository = "Khushal070/Pantry-Path"
+  bucket            = module.dvc_bucket.bucket
+  depends_on        = [module.github_ci] # the IAM and STS APIs
+}
+
+# .github/workflows/model-pipeline.yml (the evaluate job) has these two values
+output "github_dvc_reader" {
+  value = {
+    workload_identity_provider = module.github_dvc_reader.workload_identity_provider
+    service_account            = module.github_dvc_reader.service_account_email
+  }
 }
 
 # The app's database (Cloud SQL) and its secrets: accounts, encrypted preferences and

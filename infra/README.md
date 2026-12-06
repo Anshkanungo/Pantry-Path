@@ -17,8 +17,9 @@ infra/
 │   │                         image repository and service accounts
 │   ├── model-runtime/        the model server: its Cloud Run service, image and
 │   │                         champion repositories, service account and callers
-│   └── github-ci/            CI's login (workload identity federation) and account,
-│                             and an environment's state bucket
+│   ├── github-ci/            CI's login (workload identity federation) and account,
+│   │                         and an environment's state bucket
+│   └── github-dvc-reader/    a read-only CI login for the DVC bucket, any branch
 ├── bootstrap/
 │   ├── production/           a Terraform root per environment, applied by hand:
 │   └── staging/              CI's login, the DVC bucket and the app's database,
@@ -113,6 +114,14 @@ their secrets. The instance has deletion protection in Terraform and in Cloud SQ
 repository's jobs in the GitHub environment of the same name, and production only from
 `main`. `.github/actions/gcp-login` has each environment's login values
 (`terraform output github_actions`).
+
+Production's bootstrap also has a second, read-only login (`modules/github-dvc-reader`):
+`pp-github-dvc-read` can only read the DVC bucket, and GCP accepts it from any branch of
+this repository, pull requests included (not from forks: they get no token). The model
+pipeline's `evaluate` job pulls the dish catalog with it (`terraform output
+github_dvc_reader`). It has its own identity pool: github-ci's account is bound to every
+token in its pool from this repository, so a looser provider in that pool would let any
+branch act as `pp-github-ci`.
 
 It changes rarely, and only by hand: `cd infra/bootstrap/<environment> && terraform apply`.
 Setting up a new environment: create the project, apply its bootstrap, then deploy.

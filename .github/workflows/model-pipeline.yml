@@ -3,7 +3,9 @@ name: Model pipeline
 # Unit tests -> small A1/A2 evaluation on a seeded DEV sample on the runner's CPU (Ollama)
 # -> validation and bias gates -> champion comparison against the committed full final
 # report and the committed champion (registry/champion.json). Runs on pushes and pull
-# requests that touch the model; none of that needs a GCP login.
+# requests that touch the model. Its only GCP login is a read-only one, for the dish
+# catalog in the DVC bucket (infra/modules/github-dvc-reader), allowed from any branch;
+# pull requests from forks get no token and can't pull it.
 #
 # Release, by hand only, from main: Actions -> Model pipeline -> Run workflow with
 # "release" ticked, or
@@ -102,6 +104,9 @@ jobs:
     defaults:
       run:
         working-directory: ml
+    permissions:
+      contents: read
+      id-token: write   # the read-only DVC login below
     outputs:
       passed: ${{ steps.gate.outputs.passed }}
       promoted: ${{ steps.champion.outputs.promoted }}
@@ -114,7 +119,14 @@ jobs:
           cache-dependency-path: ml/requirements.txt
       - name: Install dependencies
         run: pip install -r requirements.txt -e ../shared -e ../data-pipeline -e .
-      - name: Pull the dish catalog (production DVC remote; fails without read access to its private bucket)
+      # pp-github-dvc-read can only read the DVC bucket (`terraform output github_dvc_reader`
+      # in infra/bootstrap/production/). Not secret: GCP only honours them for this repository.
+      - uses: google-github-actions/auth@v2
+        with:
+          project_id: arched-catwalk-516022-d2
+          workload_identity_provider: projects/916247359437/locations/global/workloadIdentityPools/github-dvc-read/providers/github-actions
+          service_account: pp-github-dvc-read@arched-catwalk-516022-d2.iam.gserviceaccount.com
+      - name: Pull the dish catalog (production DVC remote, read only)
         working-directory: .
         run: |
           dvc pull data-pipeline/data/processed/dish_profiles.json.dvc \
