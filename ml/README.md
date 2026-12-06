@@ -69,6 +69,7 @@ ollama pull qwen3:4b-q4_K_M        # a local model server (tests don't need one)
 | `configs/search.yaml` | The staged local search that was run (`local_prompts`, `local_temperature`, `local_loo`; `local_think` is opt-in) and the `explorer` grid |
 | `configs/gates.yaml` | Hard gates, the targets from section 8 of the plan as reported goals, bias gate (blocking for A1, a warning for A2), latency limits, selection score, CI sample |
 | `configs/alerts.yaml` | Notification settings (recipients come from secrets) |
+| `configs/monitoring.yaml` | The model monitor's thresholds: the catalog files and statistics compared with the champion's, drift thresholds, which drift statuses fire (see Monitoring and retraining) |
 | `prompts/parse_request.txt` | The A1 prompt (`parse_request/1`) |
 | `prompts/refine_dish_unknown.txt` | A2 prompt for a dish name with no recipe data (`refine_dish_unknown/1`), run through the pipeline's `refine_dish` with the same schema, validation and `build_profile` |
 | `prompts/answer.txt` | The A3 prompt, variant `hybrid` (`answer/2`: text around the decided list; the default) |
@@ -204,13 +205,55 @@ The search may pick a setting on vLLM (AWQ or FP8 weights), but `select final` r
   6. Email and Slack notifications on failure, failed gates and completion.
 - **Rollback**: `bash serving/rollback.sh` (or `REVISION=<name> bash serving/rollback.sh`). It sends all traffic back to the previous Cloud Run revision, restores the previous champion record (`registry/champion.previous.json`, or the second-newest version in Artifact Registry) and uploads it as the newest version. `RESTORE_CHAMPION=0` rolls back the traffic only; CI sets it when the failed release did not push a new champion record, since restoring the previous record then would leave it older than the revision that serves.
 
+## Monitoring and retraining (adapted for a pre-trained LLM)
+
+**What retraining means here.** The model is pre-trained (Qwen3-4B at 4-bit, served by Ollama), and its weights are never trained or fine-tuned. What gets chosen again is the setting around it: each task's prompt variant, temperature and thinking, the quantization, and the candidate (`configs/candidates.yaml`). So retraining means re-running evaluation and selection: the evaluation slice and the gates, then, for a new setting, `select final`, `select promote` and a pull request with the new champion (Retraining and redeployment, below). Without any change to its weights, a deployed champion can still get worse in three ways: the data changes (A1 resolves dishes against the catalog, and the A3 sets are generated from it), the prompts or code change, or the Ollama version changes.
+
+**The loop, with evidence:**
+
+| Step | How | Evidence |
+|---|---|---|
+| Thresholds | `configs/gates.yaml`: hard gates, the A1 bias gate, goals, no regression against the champion. `configs/monitoring.yaml`: the monitor's data-shift thresholds | |
+| Validation on every change | The `evaluate` job (model-pipeline.yml): the proposed setting on a seeded dev sample, against the gates | Pull request #10 (a weaker A3 prompt) was blocked: `evaluate` failed with A3 repaired 100% against a 50% limit, and it was closed unmerged (`docs/images/ci-gate-checks.png`, `docs/images/ci-gate-failed.png`) |
+| Selection, never a worse model | `select promote --latest-full`: only from a committed full final report, and only if no worse on every goal and better on the score | Champion `qwen3-4b` 4-bit in `ml/registry/champion.json` (final `20261113T233257Z-final`) |
+| Registry | The champion record (one version per promotion) and the model-server image in Artifact Registry | `docs/images/ar-champion.png`, `docs/images/ar-images.png` |
+| Deploy and smoke test | The `release` job: image, champion record, new Cloud Run revision, `latency_check.py --smoke` | Release run 43639727114 (`docs/images/ci-release-green.png`). In November a push to `model-pipeline` released automatically, to `pantry-path-team11`. Since #26 a release runs only by hand, from `main`, into production's project: run 47576499375 recreated the model server after #30 |
+| Rollback | A failed smoke test runs `serving/rollback.sh` | Run 43634131023: the smoke test failed and traffic went back to the previous revision (`docs/images/ci-rollback.png`) |
+| Notifications | The `notify` job after every model pipeline run; the monitor's alert when a check fires or can't run | Logged in every run (`docs/images/ci-alert-1.png`, `docs/images/ci-alert-2.png`). Nothing is emailed or posted to Slack until the four secrets in What you must configure are set |
+| Service monitoring | Cloud Run's metrics and logs for the model server and the app: requests, latency, instances, errors | `docs/images/cloudrun-observability.png` (the model server on Nov 14, then in `pantry-path-team11`); the Logs Explorer queries are in `infra/README.md` ("Logs") |
+| Retraining trigger | `.github/workflows/monitor.yml`, weekly and by hand (below) | |
+
+**The trigger** (`.github/workflows/monitor.yml`, `pantrypath_ml.monitor`). It runs every Monday at 13:00 UTC and on demand. It checks the deployed champion two ways:
+- **Data shift.** It compares the catalog's DVC hashes (the md5 in the committed `.dvc` pointers) with those at the champion's commit (`git_commit` in `champion.json`), and the data pipeline's `reports/stats.json` with the copy from that commit, using `drift.py`'s comparisons: row counts, missing-value, evidence and allergen rates, and the cuisine quotas. It reads Git only and pulls nothing. The data pipeline's own drift check compares each run with the one before. This one compares with the data the champion was evaluated on, so small changes that add up are caught too. The thresholds are in `configs/monitoring.yaml` and start at the data pipeline's values.
+- **Decay.** It runs the champion on the CI evaluation slice (`select final --ci` with `--proposed` set to the champion's setting; the `gates.yaml` `ci` sample, on Ollama on the runner's CPU, about 10 minutes) and checks it against `gates.yaml`. It pulls the catalog with the read-only DVC login, as `evaluate` does. If the login, the pull, Ollama or the evaluation fails, the check is **unavailable**, never a pass: the alert says which step failed, and the monitor's run fails.
+
+When a check fires, the monitor starts `model-pipeline.yml` with release off (tests, evaluation, the champion comparison). It also sends an alert through `pantrypath_ml.notify` (event `retrain_triggered`) that names the check and why it fired. The run's summary and the `model-monitor` artifact have the report (`monitor.md`, `monitor.json`). The monitor itself changes nothing in production.
+
+**Retraining and redeployment.** Retraining re-runs evaluation and selection; the model's weights stay the same, so the model server is redeployed only when the model itself changes. Changes reach production by their own path: a catalog refresh is picked up by the next app deploy, and a new champion (a prompt, setting or model) is promoted by pull request and shipped with the model release and the app deploy. Each deploy runs a smoke test and rolls back automatically if it fails. The monitor's role is to detect data shift or decay, re-run the evaluation against the gates, and alert the team, so every change to production is reviewed before it reaches users.
+
+To see it work, simulate a firing:
+
+```bash
+gh workflow run monitor.yml -f simulate=data_shift -f evaluate=false   # a few minutes
+gh workflow run monitor.yml -f simulate=decay                          # with the evaluation
+gh run list --workflow monitor.yml --limit 1          # then: gh run watch <id>
+gh run list --workflow model-pipeline.yml --limit 1   # the run it started (workflow_dispatch)
+```
+
+The checks still run as usual; the simulated one is added, and the alert and summary say "(simulated)". Locally, from `ml/`: `python -m pantrypath_ml.monitor check --decay-skipped [--simulate decay]`. The check reads the working tree, so to see a real data-shift firing, change an md5 in a catalog `.dvc` file and run the check. Don't commit that change.
+
+**Not covered yet:**
+- **Live traffic drift.** Nothing compares what shoppers type, or what the deployed model returns, with the evaluation sets. The app keeps chats in memory only and logs no request content or model outcome counts (A1 statuses, A3 repairs), so there is no production distribution to compare. The next step would be outcome counts without any text in structured logs, log-based metrics, and a weekly comparison with the CI rates.
+- **Alert policies.** No Cloud Monitoring alert policies exist (error rate, latency, model server down). The Cloud Run dashboards have to be checked by hand.
+- **Only committed data is seen.** The data pipeline's DAG never commits, so a new catalog version is checked once its `.dvc` pointers and `reports/stats.json` are committed.
+- **A small slice.** The CI sample (14 A1 chats, 4 A2 dishes, 3 A3 results) catches breakage, not small declines, and is too small to measure bias gaps (a warning).
+
 ## What you must configure
 
 | Where | Names |
 |---|---|
-| GitHub repository **secrets** | `ALERT_EMAIL_TO`, `ALERT_SMTP_USER`, `ALERT_SMTP_PASSWORD`, `SLACK_WEBHOOK_URL` (each optional; without them notifications are only logged) |
-| GitHub `production` environment **variables** | `MODEL_SERVER_URL`: the deployed service's URL, which the app calls in live mode (deploy-app.yml) |
-| GCP | Terraform (`infra/`): nothing to set by hand. The release applies `infra/envs/production/` itself |
+| GitHub repository **secrets** | `ALERT_EMAIL_TO`, `ALERT_SMTP_USER`, `ALERT_SMTP_PASSWORD`, `SLACK_WEBHOOK_URL`, for the model pipeline and the monitor (each optional; without them notifications are only logged) |
+| GCP | Terraform (`infra/`): nothing to set by hand. The release applies `infra/envs/production/` itself, and the app's `MODEL_SERVER_URL` comes from the model server's Terraform output (`infra/envs/production/main.tf`) |
 | `slurm/explorer.env` | Every `__SET_ME__` |
 
 ## Tests
