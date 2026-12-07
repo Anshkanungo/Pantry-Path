@@ -90,6 +90,14 @@ resource "google_secret_manager_secret_iam_member" "runtime" {
   member    = each.value.member
 }
 
+# The optional hosted LLM's key (llm_secret_env below): a secret made by hand
+resource "google_secret_manager_secret_iam_member" "app_llm_key" {
+  for_each  = local.llm_secret_env
+  secret_id = "projects/${var.project_id}/secrets/${each.value}"
+  role      = "roles/secretmanager.secretAccessor"
+  member    = google_service_account.app.member
+}
+
 # The store API keys for live mode (Kroger, RedCircle), shared with the Airflow VM: the
 # secrets are in ../airflow-secrets/ and get their values by hand. Only the app reads them.
 resource "google_secret_manager_secret_iam_member" "app_store_keys" {
@@ -108,6 +116,12 @@ locals {
   store_secret_env = var.mode != "live" ? {} : {
     for role, id in var.store_secret_ids : upper(role) => element(split("/", id), 3)
   }
+  # The optional hosted LLM's key (live mode, llm_api_key_secret set). Unlike the store
+  # keys, Terraform doesn't create this secret: it's made by hand with its value first, so
+  # a revision never points at an empty secret (docs/deployment.md, "A hosted LLM").
+  llm_secret_env = var.mode == "live" && var.llm_api_key_secret != "" ? {
+    LLM_API_KEY = var.llm_api_key_secret
+  } : {}
   app_secret_env = {
     PANTRYPATH_DB_AUTH_URL    = "pantrypath-db-auth-url"
     PANTRYPATH_DB_PROFILE_URL = "pantrypath-db-profile-url"
@@ -199,8 +213,22 @@ resource "google_cloud_run_v2_service" "app" {
         name  = "APP_USER_AGENT" # empty: the pipeline's default user agent
         value = var.user_agent
       }
+      # The optional hosted LLM: "Ask a stronger model" whenever its key is set, and A3 on it
+      # too with a3_model = "api" (backend/app/stronger_model.py)
+      env {
+        name  = "PANTRYPATH_A3_MODEL"
+        value = var.a3_model
+      }
+      env {
+        name  = "LLM_PROVIDER"
+        value = var.llm_provider
+      }
+      env {
+        name  = "LLM_MODEL"
+        value = var.llm_model
+      }
       dynamic "env" {
-        for_each = merge(local.app_secret_env, local.store_secret_env)
+        for_each = merge(local.app_secret_env, local.store_secret_env, local.llm_secret_env)
         content {
           name = env.key
           value_source {
@@ -256,7 +284,11 @@ resource "google_cloud_run_v2_service" "app" {
     ]
   }
 
-  depends_on = [google_secret_manager_secret_iam_member.runtime, google_secret_manager_secret_iam_member.app_store_keys]
+  depends_on = [
+    google_secret_manager_secret_iam_member.runtime,
+    google_secret_manager_secret_iam_member.app_store_keys,
+    google_secret_manager_secret_iam_member.app_llm_key,
+  ]
 }
 
 # Anyone may open the app; the API has its own logins. An organization policy that

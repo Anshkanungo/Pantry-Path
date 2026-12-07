@@ -10,7 +10,7 @@ def make_engine(settings: Settings) -> Engine:
     if settings.mode == "live":
         from app.engines.live import LiveEngine
 
-        return LiveEngine()
+        return LiveEngine(a3_model=settings.a3_model)
     from app.engines.demo import DemoEngine
 
     return DemoEngine(delay_s=settings.demo_delay_s)

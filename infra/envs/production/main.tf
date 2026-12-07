@@ -93,7 +93,12 @@ module "app_runtime" {
     for role in ["kroger_client_id", "kroger_client_secret", "redcircle_api_key"] :
     role => module.airflow_secrets.secret_ids[role]
   }
-  depends_on = [module.project_services]
+  # Optional hosted LLM (docs/deployment.md, "A hosted LLM"); off by default
+  llm_api_key_secret = var.app_llm_api_key_secret
+  llm_provider       = var.app_llm_provider
+  llm_model          = var.app_llm_model
+  a3_model           = var.app_a3_model
+  depends_on         = [module.project_services]
 }
 
 # The model server: Ollama serving the champion model on Cloud Run (ml/serving/): the

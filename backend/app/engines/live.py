@@ -11,6 +11,9 @@ and A3's answer is held to result.json by its own check before it gets here.
 A search with stronger=True works out an unseen dish's ingredients with the stronger
 model (stronger_model.py: the pipeline's own LLM client from .env) instead of the
 champion's A2. Everything else is the same.
+
+With a3_model="api" (PANTRYPATH_A3_MODEL), A3 runs on that same hosted model for every
+search instead of the champion (stronger_model.choose_a3); without a key it stays local.
 """
 
 import json
@@ -24,7 +27,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from app.engines.base import EngineError, Issue, ParseOutcome, Progress, SearchOutcome
-from app.stronger_model import detect, error_for
+from app.stronger_model import choose_a3, detect, error_for
 from app.vocab import DIET_RANK
 
 log = logging.getLogger(__name__)
@@ -94,7 +97,7 @@ def outcome_from(parsed: Any, in_catalog: bool | None) -> ParseOutcome:
 class LiveEngine:
     mode = "live"
 
-    def __init__(self) -> None:
+    def __init__(self, a3_model: str = "local") -> None:
         try:
             from pantrypath_ml import runtime
             from pantrypath_pipeline.config import load_config
@@ -108,6 +111,8 @@ class LiveEngine:
         self.stronger = detect(self.cfg)
         if not self.stronger.available:
             log.info("No stronger model: %s", self.stronger.reason)
+        self.models.a3_client, self.a3_model = choose_a3(a3_model, self.stronger,
+                                                         self.models.a3_client, self.cfg)
         # The store providers once, for the process: Kroger's token and its 15-minute
         # in-memory cache then carry over between searches (build_result would otherwise
         # make new ones every time). Without their keys the chat still works and searches
@@ -140,6 +145,7 @@ class LiveEngine:
                 "model": setting.get("models"),
                 "prompt_versions": {**self.models.versions, "plan": self._plan_version()},
                 "a3_available": self.models.a3_available,
+                "a3_model": self.a3_model,
                 "stores": [p.name for p in self.providers or []],
                 "store_problem": self.store_problem,
                 "stronger_model": self.stronger.view(),
