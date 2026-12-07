@@ -10,3 +10,8 @@ output "secret_ids" {
     redcircle_api_key    = google_secret_manager_secret.store_api["redcircle-api-key"].id
   }
 }
+
+output "llm_api_key_secret" {
+  description = "Name of the hosted LLM's key secret (llm-api-key), created empty"
+  value       = google_secret_manager_secret.llm_api_key.secret_id
+}
