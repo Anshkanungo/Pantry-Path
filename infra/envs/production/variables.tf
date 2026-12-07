@@ -55,3 +55,31 @@ variable "app_user_agent" {
   default     = ""
   description = "User agent the app sends to Open Food Facts and Nominatim; empty for the default"
 }
+
+# ---- Optional hosted LLM (docs/deployment.md, "A hosted LLM") ----
+# Off by default. Set app_llm_api_key_secret to turn on "Ask a stronger model", and
+# app_a3_model = "api" to run A3 (the shopping list writer) on that model too.
+
+variable "app_llm_api_key_secret" {
+  type        = string
+  default     = ""
+  description = "Secret Manager secret with the hosted LLM's API key (made by hand first, e.g. llm-api-key); empty: none"
+}
+
+variable "app_llm_provider" {
+  type        = string
+  default     = ""
+  description = "gemini, anthropic or openai; empty guesses it from the key"
+}
+
+variable "app_llm_model" {
+  type        = string
+  default     = ""
+  description = "The hosted model, e.g. gemini-2.5-flash; empty uses the data pipeline's default"
+}
+
+variable "app_a3_model" {
+  type        = string
+  default     = "local"
+  description = "local: A3 on the model server; api: A3 on the hosted LLM (needs app_llm_api_key_secret)"
+}

@@ -7,6 +7,10 @@ PANTRYPATH_PROFILE_KEYS    the keys that encrypt preferences, newest first (requ
                            app/crypto.py)
 PANTRYPATH_GUIDED          true (default): a dish is built step by step (guided.py) before
                            searching; false: straight to the confirm card, as before
+PANTRYPATH_A3_MODEL        live mode: local (default): A3, which writes the shopping list, runs on
+                           the champion; api: on the hosted model the .env sets up (LLM_PROVIDER,
+                           LLM_MODEL, LLM_API_KEY; app/stronger_model.py), or on the champion if
+                           there's no key
 PANTRYPATH_CHAT_IDLE_MIN   minutes a chat stays in memory after its last message
                            (default 20); chats are never saved
 PANTRYPATH_RESULT_TTL_MIN  how long search results stay in memory (default 60)
@@ -28,6 +32,7 @@ from dotenv import load_dotenv
 BACKEND_HOME = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_HOME.parent
 MODES = ("demo", "live")
+A3_MODELS = ("local", "api")
 
 
 @dataclass(frozen=True)
@@ -38,6 +43,7 @@ class Settings:
     profile_keys: str | None = None
     chat_idle_minutes: int = 20
     guided_builds: bool = True
+    a3_model: str = "local"
     result_ttl_minutes: int = 60
     search_workers: int = 2
     demo_delay_s: float = 1.2
@@ -56,6 +62,9 @@ def load_settings() -> Settings:
     mode = (os.environ.get("PANTRYPATH_MODE") or "demo").strip().lower()
     if mode not in MODES:
         raise ValueError(f"PANTRYPATH_MODE must be one of {MODES}, not {mode!r}")
+    a3_model = (os.environ.get("PANTRYPATH_A3_MODEL") or "local").strip().lower()
+    if a3_model not in A3_MODELS:
+        raise ValueError(f"PANTRYPATH_A3_MODEL must be one of {A3_MODELS}, not {a3_model!r}")
     origins = os.environ.get("PANTRYPATH_CORS_ORIGINS", "")
     return Settings(
         mode=mode,
@@ -65,6 +74,7 @@ def load_settings() -> Settings:
         chat_idle_minutes=int(os.environ.get("PANTRYPATH_CHAT_IDLE_MIN") or 20),
         guided_builds=(os.environ.get("PANTRYPATH_GUIDED") or "true").strip().lower()
         not in ("0", "false", "no", "off"),
+        a3_model=a3_model,
         result_ttl_minutes=int(os.environ.get("PANTRYPATH_RESULT_TTL_MIN") or 60),
         search_workers=int(os.environ.get("PANTRYPATH_SEARCH_WORKERS") or 2),
         demo_delay_s=float(os.environ.get("PANTRYPATH_DEMO_DELAY_S") or 1.2),

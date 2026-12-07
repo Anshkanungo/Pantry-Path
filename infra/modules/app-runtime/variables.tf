@@ -48,3 +48,33 @@ variable "user_agent" {
   default     = ""
   description = "User agent sent to Open Food Facts and Nominatim; empty for the pipeline's default"
 }
+
+# ---- Optional hosted LLM (backend/app/stronger_model.py) ----
+
+variable "llm_api_key_secret" {
+  type        = string
+  default     = ""
+  description = "Live mode: the Secret Manager secret holding a hosted LLM's API key (e.g. llm-api-key), made by hand with its value first. Empty: no hosted model (\"Ask a stronger model\" is off, A3 stays local)"
+}
+
+variable "llm_provider" {
+  type        = string
+  default     = ""
+  description = "LLM_PROVIDER: gemini, anthropic or openai; empty guesses it from the key"
+}
+
+variable "llm_model" {
+  type        = string
+  default     = ""
+  description = "LLM_MODEL, e.g. gemini-2.5-flash; empty uses the data pipeline's default for the provider"
+}
+
+variable "a3_model" {
+  type        = string
+  default     = "local"
+  description = "PANTRYPATH_A3_MODEL: local (A3 on the model server) or api (A3 on the hosted LLM; needs llm_api_key_secret)"
+  validation {
+    condition     = contains(["local", "api"], var.a3_model)
+    error_message = "a3_model must be local or api."
+  }
+}

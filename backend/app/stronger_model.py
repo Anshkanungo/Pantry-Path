@@ -10,6 +10,12 @@ provider, model and key in the repo-root .env (LLM_PROVIDER, LLM_MODEL, LLM_API_
 Only the dish's name and the A2 prompt go to that provider, never store data. Verdicts
 still come from diet_rules: a stronger model only proposes ingredients, as A2 always does.
 Without LLM_API_KEY (or in demo mode) the option is off and the app works as before.
+
+The same hosted model can also run A3, the shopping list writer, for every search
+(PANTRYPATH_A3_MODEL=api, see choose_a3). That sends A3's whole input to the provider: the
+store results (products, prices) and the shopper's diet, allergens and extras, not just a
+dish name. Verdicts still come from diet_rules, and A3's answer still goes through its own
+checks.
 """
 
 import logging
@@ -64,6 +70,25 @@ def detect(cfg: Any) -> StrongerModel:
                              reason=f"no model set for {provider}: set LLM_MODEL in .env")
     return StrongerModel(True, label=PROVIDER_LABELS.get(provider, provider.capitalize()),
                          provider=provider, model=model)
+
+
+def choose_a3(choice: str, stronger: StrongerModel, local: Any, cfg: Any) -> tuple[Any, str]:
+    """A3's client and the name /api/config shows for it. "api" uses the hosted model when
+    one is set up (no reply cache: product names are in A3's prompt), else stays local."""
+    if choice != "api":
+        return local, "local"
+    if not stronger.available:
+        log.warning("PANTRYPATH_A3_MODEL=api, but there is no hosted model (%s): A3 stays "
+                    "on the local model", stronger.reason)
+        return local, "local"
+    from pantrypath_pipeline import llm
+    from pantrypath_pipeline.config import secret
+
+    client = llm.make_provider_client(stronger.provider, secret("LLM_API_KEY"),
+                                      stronger.model, cfg["llm"])
+    label = f"{stronger.label} ({stronger.model})"
+    log.info("A3 runs on the hosted model: %s", label)
+    return client, label
 
 
 def error_for(exc: Exception, label: str) -> EngineError:
