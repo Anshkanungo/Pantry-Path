@@ -93,7 +93,7 @@ module "app_runtime" {
     for role in ["kroger_client_id", "kroger_client_secret", "redcircle_api_key"] :
     role => module.airflow_secrets.secret_ids[role]
   }
-  # Optional hosted LLM (docs/deployment.md, "A hosted LLM"); off by default
+  # Hosted LLM (docs/deployment.md, "A hosted LLM"): variables.tf turns it on
   llm_api_key_secret = var.app_llm_api_key_secret
   llm_provider       = var.app_llm_provider
   llm_model          = var.app_llm_model

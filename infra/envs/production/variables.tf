@@ -62,24 +62,24 @@ variable "app_user_agent" {
 
 variable "app_llm_api_key_secret" {
   type        = string
-  default     = ""
+  default     = "llm-api-key"
   description = "Secret Manager secret with the hosted LLM's API key (made by hand first, e.g. llm-api-key); empty: none"
 }
 
 variable "app_llm_provider" {
   type        = string
-  default     = ""
+  default     = "anthropic"
   description = "gemini, anthropic or openai; empty guesses it from the key"
 }
 
 variable "app_llm_model" {
   type        = string
-  default     = ""
+  default     = "claude-haiku-5-5"
   description = "The hosted model, e.g. gemini-2.5-flash; empty uses the data pipeline's default"
 }
 
 variable "app_a3_model" {
   type        = string
-  default     = "local"
+  default     = "api"
   description = "local: A3 on the model server; api: A3 on the hosted LLM (needs app_llm_api_key_secret)"
 }
