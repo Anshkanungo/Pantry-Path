@@ -213,8 +213,16 @@ resource "google_cloud_run_v2_service" "app" {
         name  = "APP_USER_AGENT" # empty: the pipeline's default user agent
         value = var.user_agent
       }
-      # The optional hosted LLM: "Ask a stronger model" whenever its key is set, and A3 on it
-      # too with a3_model = "api" (backend/app/stronger_model.py)
+      # The optional hosted LLM: "Ask a stronger model" whenever its key is set, and A1, A2
+      # and A3 on it too with a1/a2/a3_model = "api" (backend/app/stronger_model.py)
+      env {
+        name  = "PANTRYPATH_A1_MODEL"
+        value = var.a1_model
+      }
+      env {
+        name  = "PANTRYPATH_A2_MODEL"
+        value = var.a2_model
+      }
       env {
         name  = "PANTRYPATH_A3_MODEL"
         value = var.a3_model

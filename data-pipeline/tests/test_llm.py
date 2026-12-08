@@ -128,6 +128,52 @@ def test_anthropic_request_shape_and_reply(cfg):
     assert "temperature" not in kwargs and "thinking" not in kwargs
 
 
+def test_claude_schema_closes_objects_and_drops_unsupported_constraints():
+    """Claude's structured outputs require additionalProperties: false on every object and
+    reject numeric, string-length and most array constraints (callers re-check those)."""
+    schema = {
+        "type": "object",
+        "properties": {
+            "steps": {"type": "array", "minItems": 1, "maxItems": 6, "items": {
+                "type": "object",
+                "properties": {"label": {"type": "string", "maxLength": 40},
+                               "maximum": {"type": "integer", "minimum": 0, "maximum": 9}},
+                "required": ["label", "maximum"]}},
+            "avoid": {"type": "array", "minItems": 2, "maxItems": 9,
+                      "items": {"type": "string", "enum": ["milk", "eggs"]}},
+            "zip": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        },
+        "required": ["steps", "avoid", "zip"],
+    }
+    assert llm.to_claude_schema(schema) == {
+        "type": "object",
+        "properties": {
+            "steps": {"type": "array", "minItems": 1, "items": {
+                "type": "object",
+                "properties": {"label": {"type": "string"},
+                               "maximum": {"type": "integer"}},   # a field, not a keyword
+                "required": ["label", "maximum"], "additionalProperties": False}},
+            "avoid": {"type": "array", "items": {"type": "string", "enum": ["milk", "eggs"]}},
+            "zip": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        },
+        "required": ["steps", "avoid", "zip"],
+        "additionalProperties": False,
+    }
+    assert llm.to_claude_schema(SCHEMA) == SCHEMA    # already within what Claude takes
+
+
+def test_anthropic_sends_the_claude_schema_but_caches_by_the_original(cfg, tmp_path):
+    sdk = FakeSDK(anthropic_response('{"dish": "x", "note": null}', model="claude-haiku-5-5"))
+    inner = AnthropicClient("sk-ant-fake", "claude-haiku-5-5", cfg["llm"], sdk_client=sdk)
+    schema = {**SCHEMA, "properties": {**SCHEMA["properties"],
+                                       "dish": {"type": "string", "maxLength": 80}}}
+    client = CachedClient(inner, ResponseCache(tmp_path))
+    client.complete_json("prompt", schema, purpose="test")
+    sent = sdk.calls[0][1]["output_config"]["format"]["schema"]
+    assert sent["properties"]["dish"] == {"type": "string"}
+    assert client.cache.get(llm.cache_key("prompt", schema)) is not None
+
+
 def test_anthropic_without_fallback_support_uses_plain_endpoint(cfg):
     sdk = FakeSDK(anthropic_response('{"dish": "x", "note": null}', model="claude-haiku-5-5"))
     AnthropicClient("sk-ant-fake", "claude-haiku-5-5", cfg["llm"], sdk_client=sdk).complete_json(

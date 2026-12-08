@@ -12,7 +12,7 @@ export interface Option {
 /** "Not right? Ask a stronger model" (backend/app/stronger_model.py): off without a key. */
 export interface StrongerModel {
   available: boolean;
-  label: string | null; // e.g. "Gemini"
+  label: string | null; // e.g. "Claude"
 }
 
 /** Who worked out a result's ingredients. a2 is null for a dish from the catalog. */

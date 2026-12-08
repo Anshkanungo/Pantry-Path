@@ -108,8 +108,8 @@ resource "google_secret_manager_secret" "store_api" {
 
 # ---- The hosted LLM's API key: made by hand with its value, then managed here ----
 #
-#   llm-api-key   a hosted LLM's key (Gemini, Claude or OpenAI): the app's "Ask a stronger
-#                 model" and, with app_a3_model = "api", A3 (docs/deployment.md, "A hosted LLM")
+#   llm-api-key   the Anthropic (Claude) API key: the app's "Ask a stronger model" and, with
+#                 app_a1/a2/a3_model = "api", A1, A2 and A3 (docs/deployment.md, "A hosted LLM")
 # Unlike the store keys, it's created by hand with its first version and then imported
 # (envs/production/imports.tf): the app's revision points at it, and a revision that
 # points at a secret with no version fails to deploy. Terraform manages only the secret,
