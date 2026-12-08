@@ -97,6 +97,8 @@ module "app_runtime" {
   llm_api_key_secret = var.app_llm_api_key_secret
   llm_provider       = var.app_llm_provider
   llm_model          = var.app_llm_model
+  a1_model           = var.app_a1_model
+  a2_model           = var.app_a2_model
   a3_model           = var.app_a3_model
   depends_on         = [module.project_services]
 }

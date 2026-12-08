@@ -56,9 +56,11 @@ variable "app_user_agent" {
   description = "User agent the app sends to Open Food Facts and Nominatim; empty for the default"
 }
 
-# ---- Optional hosted LLM (docs/deployment.md, "A hosted LLM") ----
-# Off by default. Set app_llm_api_key_secret to turn on "Ask a stronger model", and
-# app_a3_model = "api" to run A3 (the shopping list writer) on that model too.
+# ---- The hosted LLM: Claude (docs/deployment.md, "A hosted LLM") ----
+# Claude (Anthropic) is the project's hosted LLM. app_llm_api_key_secret turns on "Ask a
+# stronger model"; app_a1/a2/a3_model = "api" run A1 (reads the chat), A2 (a dish's
+# ingredients and the guided dish plan) and A3 (the shopping list) on it instead of the
+# model server, which is much slower on Cloud Run's CPUs.
 
 variable "app_llm_api_key_secret" {
   type        = string
@@ -69,13 +71,29 @@ variable "app_llm_api_key_secret" {
 variable "app_llm_provider" {
   type        = string
   default     = "anthropic"
-  description = "gemini, anthropic or openai; empty guesses it from the key"
+  description = "anthropic: Claude is the project's hosted LLM"
+  validation {
+    condition     = var.app_llm_provider == "anthropic"
+    error_message = "app_llm_provider must be anthropic: the project uses Claude."
+  }
 }
 
 variable "app_llm_model" {
   type        = string
   default     = "claude-haiku-5-5"
-  description = "The hosted model, e.g. gemini-2.5-flash; empty uses the data pipeline's default"
+  description = "The Claude model, e.g. claude-haiku-5-5; empty uses the data pipeline's default (claude-opus-5-5)"
+}
+
+variable "app_a1_model" {
+  type        = string
+  default     = "api"
+  description = "local: A1 (reads the chat) on the model server; api: on the hosted LLM (needs app_llm_api_key_secret)"
+}
+
+variable "app_a2_model" {
+  type        = string
+  default     = "api"
+  description = "local: A2 and the guided dish plan on the model server; api: on the hosted LLM (needs app_llm_api_key_secret)"
 }
 
 variable "app_a3_model" {

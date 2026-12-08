@@ -45,7 +45,7 @@ def hosted(available=True):
 
     if not available:
         return StrongerModel(False, reason="LLM_API_KEY is empty")
-    return StrongerModel(True, label="Gemini", provider="gemini", model="gemini-3.6-flash")
+    return StrongerModel(True, label="Claude", provider="anthropic", model="claude-haiku-5-5")
 
 
 @pytest.fixture
@@ -64,29 +64,29 @@ def made(monkeypatch):
 
 
 def test_local_keeps_the_champion(made):
-    from app.stronger_model import choose_a3
+    from app.stronger_model import choose
 
-    assert choose_a3("local", hosted(), "QWEN", CFG) == ("QWEN", "local")
+    assert choose("a3", "local", hosted(), "QWEN", CFG) == ("QWEN", "local")
     assert made == []
 
 
 def test_api_uses_the_hosted_model(made):
-    from app.stronger_model import choose_a3
+    from app.stronger_model import choose
 
-    client, label = choose_a3("api", hosted(), "QWEN", CFG)
-    assert client == "HOSTED" and label == "Gemini (gemini-3.6-flash)"
-    assert made == [("gemini", "test-key", "gemini-3.6-flash", CFG["llm"])]
+    client, label = choose("a3", "api", hosted(), "QWEN", CFG)
+    assert client == "HOSTED" and label == "Claude (claude-haiku-5-5)"
+    assert made == [("anthropic", "test-key", "claude-haiku-5-5", CFG["llm"])]
 
 
 def test_api_answers_even_when_the_champion_has_no_a3(made):
-    from app.stronger_model import choose_a3
+    from app.stronger_model import choose
 
-    assert choose_a3("api", hosted(), None, CFG)[0] == "HOSTED"
+    assert choose("a3", "api", hosted(), None, CFG)[0] == "HOSTED"
 
 
 def test_api_without_a_hosted_model_stays_local_and_says_why(made, caplog):
-    from app.stronger_model import choose_a3
+    from app.stronger_model import choose
 
     with caplog.at_level(logging.WARNING):
-        assert choose_a3("api", hosted(available=False), "QWEN", CFG) == ("QWEN", "local")
+        assert choose("a3", "api", hosted(available=False), "QWEN", CFG) == ("QWEN", "local")
     assert "LLM_API_KEY is empty" in caplog.text and made == []

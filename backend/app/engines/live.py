@@ -12,8 +12,9 @@ A search with stronger=True works out an unseen dish's ingredients with the stro
 model (stronger_model.py: the pipeline's own LLM client from .env) instead of the
 champion's A2. Everything else is the same.
 
-With a3_model="api" (PANTRYPATH_A3_MODEL), A3 runs on that same hosted model for every
-search instead of the champion (stronger_model.choose_a3); without a key it stays local.
+With a1_model / a2_model / a3_model = "api" (PANTRYPATH_A1_MODEL etc.), that task runs on
+the same hosted model instead of the champion (stronger_model.choose); A2's client also
+plans guided dishes. Without a key each stays local.
 """
 
 import json
@@ -27,7 +28,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from app.engines.base import EngineError, Issue, ParseOutcome, Progress, SearchOutcome
-from app.stronger_model import choose_a3, detect, error_for
+from app.stronger_model import choose, detect, error_for
 from app.vocab import DIET_RANK
 
 log = logging.getLogger(__name__)
@@ -96,10 +97,14 @@ def outcome_from(parsed: Any, in_catalog: bool | None) -> ParseOutcome:
 
 class LiveEngine:
     mode = "live"
+    # where A1, A2 and A3 run: "local" or the hosted model's label (set in __init__)
+    a1_model = a2_model = a3_model = "local"
 
-    def __init__(self, a3_model: str = "local") -> None:
+    def __init__(self, a1_model: str = "local", a2_model: str = "local",
+                 a3_model: str = "local") -> None:
         try:
             from pantrypath_ml import runtime
+            from pantrypath_ml.local_llm import load_candidates
             from pantrypath_pipeline.config import load_config
             from pantrypath_pipeline.errors import ProviderError
             from pantrypath_pipeline.providers.base import make_providers
@@ -111,8 +116,17 @@ class LiveEngine:
         self.stronger = detect(self.cfg)
         if not self.stronger.available:
             log.info("No stronger model: %s", self.stronger.reason)
-        self.models.a3_client, self.a3_model = choose_a3(a3_model, self.stronger,
-                                                         self.models.a3_client, self.cfg)
+        # The champion's tasks on the hosted model when asked; A2's replies are cached
+        # next to the champion's (only a dish name is in its prompts)
+        ccfg = load_candidates()
+        hosted_cache = ccfg.path(ccfg["client"]["cache_dir"]) / "hosted"
+        self.models.a1_client, self.a1_model = choose("a1", a1_model, self.stronger,
+                                                      self.models.a1_client, self.cfg)
+        self.models.a2_client, self.a2_model = choose("a2", a2_model, self.stronger,
+                                                      self.models.a2_client, self.cfg,
+                                                      cache_dir=hosted_cache)
+        self.models.a3_client, self.a3_model = choose("a3", a3_model, self.stronger,
+                                                      self.models.a3_client, self.cfg)
         # The store providers once, for the process: Kroger's token and its 15-minute
         # in-memory cache then carry over between searches (build_result would otherwise
         # make new ones every time). Without their keys the chat still works and searches
@@ -145,6 +159,8 @@ class LiveEngine:
                 "model": setting.get("models"),
                 "prompt_versions": {**self.models.versions, "plan": self._plan_version()},
                 "a3_available": self.models.a3_available,
+                "a1_model": self.a1_model,
+                "a2_model": self.a2_model,
                 "a3_model": self.a3_model,
                 "stores": [p.name for p in self.providers or []],
                 "store_problem": self.store_problem,
@@ -191,15 +207,18 @@ class LiveEngine:
         generated = payload["dish"]["source"] != "catalog"   # A2 worked out the ingredients
         a2 = None
         if generated:
-            a2 = self.stronger.label if stronger else self.models.setting.get("candidate")
+            a2 = (self.stronger.label if stronger
+                  else self.models.setting.get("candidate") if self.a2_model == "local"
+                  else self.a2_model)
         return self._finish(result, request, extras, clarify, progress,
                             {"a2": a2, "stronger": stronger and generated})
 
     # ------------------------------------------------------------ guided builds
 
     def plan(self, query: str, avoid: list[str], diet: str) -> Any:
-        """A template, else the catalog, else one call to the champion's model with the
-        plan prompt (ml/prompts/plan_dish.txt; replies cached like A2's)."""
+        """A template, else the catalog, else one call to A2's model (the champion, or the
+        hosted model with a2_model="api") with the plan prompt (ml/prompts/plan_dish.txt;
+        replies cached like A2's)."""
         from app.plans import MAX_DISH, PLAN_SCHEMA, PlanError, build_plan
         from pantrypath_pipeline.errors import LLMError
         from pantrypath_pipeline.request import catalog_lookup

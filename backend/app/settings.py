@@ -7,10 +7,12 @@ PANTRYPATH_PROFILE_KEYS    the keys that encrypt preferences, newest first (requ
                            app/crypto.py)
 PANTRYPATH_GUIDED          true (default): a dish is built step by step (guided.py) before
                            searching; false: straight to the confirm card, as before
-PANTRYPATH_A3_MODEL        live mode: local (default): A3, which writes the shopping list, runs on
-                           the champion; api: on the hosted model the .env sets up (LLM_PROVIDER,
-                           LLM_MODEL, LLM_API_KEY; app/stronger_model.py), or on the champion if
-                           there's no key
+PANTRYPATH_A1_MODEL        live mode, where each of the champion's tasks runs: local (default):
+PANTRYPATH_A2_MODEL        on the champion (the model server); api: on the hosted model the .env
+PANTRYPATH_A3_MODEL        sets up (LLM_PROVIDER, LLM_MODEL, LLM_API_KEY; app/stronger_model.py),
+                           or on the champion if there's no key. A1 reads the chat, A2 works out
+                           a dish's ingredients and the guided dish plan, A3 writes the shopping
+                           list
 PANTRYPATH_CHAT_IDLE_MIN   minutes a chat stays in memory after its last message
                            (default 20); chats are never saved
 PANTRYPATH_RESULT_TTL_MIN  how long search results stay in memory (default 60)
@@ -32,7 +34,7 @@ from dotenv import load_dotenv
 BACKEND_HOME = Path(__file__).resolve().parents[1]
 REPO_ROOT = BACKEND_HOME.parent
 MODES = ("demo", "live")
-A3_MODELS = ("local", "api")
+TASK_MODELS = ("local", "api")
 
 
 @dataclass(frozen=True)
@@ -43,6 +45,8 @@ class Settings:
     profile_keys: str | None = None
     chat_idle_minutes: int = 20
     guided_builds: bool = True
+    a1_model: str = "local"
+    a2_model: str = "local"
     a3_model: str = "local"
     result_ttl_minutes: int = 60
     search_workers: int = 2
@@ -57,14 +61,21 @@ def _flag(name: str) -> bool:
     return (os.environ.get(name) or "").strip().lower() in ("1", "true", "yes", "on")
 
 
+def _task_model(task: str) -> str:
+    """Where one of the champion's tasks runs: local or api."""
+    name = f"PANTRYPATH_{task.upper()}_MODEL"
+    value = (os.environ.get(name) or "local").strip().lower()
+    if value not in TASK_MODELS:
+        raise ValueError(f"{name} must be one of {TASK_MODELS}, not {value!r}")
+    return value
+
+
 def load_settings() -> Settings:
     load_dotenv(os.environ.get("PANTRYPATH_ENV_FILE") or REPO_ROOT / ".env", override=False)
     mode = (os.environ.get("PANTRYPATH_MODE") or "demo").strip().lower()
     if mode not in MODES:
         raise ValueError(f"PANTRYPATH_MODE must be one of {MODES}, not {mode!r}")
-    a3_model = (os.environ.get("PANTRYPATH_A3_MODEL") or "local").strip().lower()
-    if a3_model not in A3_MODELS:
-        raise ValueError(f"PANTRYPATH_A3_MODEL must be one of {A3_MODELS}, not {a3_model!r}")
+    a1_model, a2_model, a3_model = (_task_model(t) for t in ("a1", "a2", "a3"))
     origins = os.environ.get("PANTRYPATH_CORS_ORIGINS", "")
     return Settings(
         mode=mode,
@@ -74,6 +85,8 @@ def load_settings() -> Settings:
         chat_idle_minutes=int(os.environ.get("PANTRYPATH_CHAT_IDLE_MIN") or 20),
         guided_builds=(os.environ.get("PANTRYPATH_GUIDED") or "true").strip().lower()
         not in ("0", "false", "no", "off"),
+        a1_model=a1_model,
+        a2_model=a2_model,
         a3_model=a3_model,
         result_ttl_minutes=int(os.environ.get("PANTRYPATH_RESULT_TTL_MIN") or 60),
         search_workers=int(os.environ.get("PANTRYPATH_SEARCH_WORKERS") or 2),

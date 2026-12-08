@@ -191,7 +191,7 @@ def test_only_a_search_can_be_redone(stronger):
 # ------------------------------------------------------------ live engine
 
 
-def live_engine(monkeypatch, source="llm", available=True, build=None):
+def live_engine(monkeypatch, source="llm", available=True, build=None, a2_model="local"):
     """A LiveEngine without models or keys, around a stand-in build_result."""
     pytest.importorskip("pantrypath_ml")
     from app.engines.live import LiveEngine
@@ -221,6 +221,7 @@ def live_engine(monkeypatch, source="llm", available=True, build=None):
     live.cfg = {"request": {"radius_miles": 10}}
     live.providers = [SimpleNamespace(name="kroger")]
     live.store_problem = None
+    live.a2_model = a2_model
     live.models = SimpleNamespace(a2_client="QWEN", a2_template="A2-PROMPT",
                                   a3_available=False, setting={"candidate": "qwen3-4b"})
     live.stronger = (StrongerModel(True, label="Gemini", provider="gemini", model="m")
@@ -237,6 +238,13 @@ def test_live_uses_the_champion_unless_asked(monkeypatch):
     outcome = live.search(REQUEST, {}, [], lambda stage: None)
     assert calls[-1]["llm_client"] == "QWEN" and calls[-1]["llm_template"] == "A2-PROMPT"
     assert outcome.model_used == {"a2": "qwen3-4b", "stronger": False}
+
+
+def test_live_names_the_hosted_model_when_a2_runs_on_it(monkeypatch):
+    live, calls = live_engine(monkeypatch, a2_model="Claude (claude-haiku-5-5)")
+    outcome = live.search(REQUEST, {}, [], lambda stage: None)
+    assert calls[-1]["llm_client"] == "QWEN"   # the engine's A2 client, hosted or not
+    assert outcome.model_used == {"a2": "Claude (claude-haiku-5-5)", "stronger": False}
 
 
 def test_live_stronger_uses_the_env_client_with_the_same_prompt(monkeypatch):

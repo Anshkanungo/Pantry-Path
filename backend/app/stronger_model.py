@@ -11,15 +11,22 @@ Only the dish's name and the A2 prompt go to that provider, never store data. Ve
 still come from diet_rules: a stronger model only proposes ingredients, as A2 always does.
 Without LLM_API_KEY (or in demo mode) the option is off and the app works as before.
 
-The same hosted model can also run A3, the shopping list writer, for every search
-(PANTRYPATH_A3_MODEL=api, see choose_a3). That sends A3's whole input to the provider: the
-store results (products, prices) and the shopper's diet, allergens and extras, not just a
-dish name. Verdicts still come from diet_rules, and A3's answer still goes through its own
+The same hosted model can also run each of the champion's tasks instead of the local model
+(see choose), which is much faster than the model server on Cloud Run's CPUs:
+- PANTRYPATH_A1_MODEL=api: A1, which reads the chat. That sends the shopper's messages to
+  the provider (the dish, ZIP code, diet and allergens they typed).
+- PANTRYPATH_A2_MODEL=api: A2, a dish's ingredients when the catalog doesn't have it, and
+  the guided build's dish plan. Only the dish's name goes to the provider.
+- PANTRYPATH_A3_MODEL=api: A3, the shopping list writer. That sends A3's whole input: the
+  store results (products, prices) and the shopper's diet, allergens and extras.
+Verdicts still come from diet_rules, and A1's and A3's answers still go through their own
 checks.
 """
 
 import logging
+import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from app.engines.base import EngineError
@@ -34,9 +41,9 @@ class StrongerModel:
     """Whether a stronger model is set up, and the name the button shows."""
 
     available: bool
-    label: str | None = None      # "Gemini": what the shopper sees
+    label: str | None = None      # "Claude": what the shopper sees
     provider: str | None = None
-    model: str | None = None      # e.g. gemini-3.6-flash (server side only)
+    model: str | None = None      # e.g. claude-haiku-5-5 (server side only)
     reason: str | None = None     # why it's off, for the server log and /api/config
 
     def view(self) -> dict[str, Any]:
@@ -72,22 +79,30 @@ def detect(cfg: Any) -> StrongerModel:
                          provider=provider, model=model)
 
 
-def choose_a3(choice: str, stronger: StrongerModel, local: Any, cfg: Any) -> tuple[Any, str]:
-    """A3's client and the name /api/config shows for it. "api" uses the hosted model when
-    one is set up (no reply cache: product names are in A3's prompt), else stays local."""
+def choose(task: str, choice: str, stronger: StrongerModel, local: Any, cfg: Any, *,
+           cache_dir: Path | None = None) -> tuple[Any, str]:
+    """A task's client ("a1", "a2" or "a3") and the name /api/config shows for it. "api"
+    uses the hosted model when one is set up, else the task stays local. With cache_dir the
+    hosted replies are cached in a folder per provider and model (A2: only a dish name is in
+    its prompts); without, never (A1's prompt is the shopper's chat, A3's holds Kroger
+    product names)."""
     if choice != "api":
         return local, "local"
+    name = task.upper()
     if not stronger.available:
-        log.warning("PANTRYPATH_A3_MODEL=api, but there is no hosted model (%s): A3 stays "
-                    "on the local model", stronger.reason)
+        log.warning("PANTRYPATH_%s_MODEL=api, but there is no hosted model (%s): %s stays "
+                    "on the local model", name, stronger.reason, name)
         return local, "local"
     from pantrypath_pipeline import llm
     from pantrypath_pipeline.config import secret
 
     client = llm.make_provider_client(stronger.provider, secret("LLM_API_KEY"),
                                       stronger.model, cfg["llm"])
+    if cache_dir is not None:
+        folder = re.sub(r"[^A-Za-z0-9.-]+", "_", f"{stronger.provider}-{stronger.model}")
+        client = llm.CachedClient(client, llm.ResponseCache(cache_dir / folder))
     label = f"{stronger.label} ({stronger.model})"
-    log.info("A3 runs on the hosted model: %s", label)
+    log.info("%s runs on the hosted model: %s", name, label)
     return client, label
 
 

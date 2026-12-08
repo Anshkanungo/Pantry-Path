@@ -60,13 +60,33 @@ variable "llm_api_key_secret" {
 variable "llm_provider" {
   type        = string
   default     = ""
-  description = "LLM_PROVIDER: gemini, anthropic or openai; empty guesses it from the key"
+  description = "LLM_PROVIDER: anthropic (Claude, the project's provider); empty guesses it from the key"
 }
 
 variable "llm_model" {
   type        = string
   default     = ""
-  description = "LLM_MODEL, e.g. gemini-2.5-flash; empty uses the data pipeline's default for the provider"
+  description = "LLM_MODEL, e.g. claude-haiku-5-5; empty uses the data pipeline's default (claude-opus-5-5)"
+}
+
+variable "a1_model" {
+  type        = string
+  default     = "local"
+  description = "PANTRYPATH_A1_MODEL: local (A1, which reads the chat, on the model server) or api (on the hosted LLM; needs llm_api_key_secret)"
+  validation {
+    condition     = contains(["local", "api"], var.a1_model)
+    error_message = "a1_model must be local or api."
+  }
+}
+
+variable "a2_model" {
+  type        = string
+  default     = "local"
+  description = "PANTRYPATH_A2_MODEL: local (A2 and the guided dish plan on the model server) or api (on the hosted LLM; needs llm_api_key_secret)"
+  validation {
+    condition     = contains(["local", "api"], var.a2_model)
+    error_message = "a2_model must be local or api."
+  }
 }
 
 variable "a3_model" {
