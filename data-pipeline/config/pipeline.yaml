@@ -125,10 +125,11 @@ catalog_eval:
   output_json: reports/catalog_eval.json
   output_md: reports/catalog_eval.md
 
-# LLM used to refine dishes (and for request-time fallback). Any provider works:
-# set LLM_API_KEY in .env; LLM_PROVIDER / LLM_MODEL there override the values below.
+# LLM used to refine dishes (and for request-time fallback): Claude, the project's provider.
+# Set LLM_API_KEY (an Anthropic key) in .env; LLM_PROVIDER / LLM_MODEL there override the
+# values below. The Gemini and OpenAI clients stay in llm.py but nothing is set up to use them.
 llm:
-  provider: auto              # auto (guess from the key) | gemini | anthropic | openai | replay
+  provider: anthropic         # anthropic | replay (gemini | openai | auto: not used)
   # Default model per provider (LLM_MODEL in .env wins). Checked 2026-10-24 on
   # platform.claude.com/docs/en/about-claude/pricing, ai.google.dev/gemini-api/docs/pricing
   # and developers.openai.com/api/docs/pricing.

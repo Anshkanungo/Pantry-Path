@@ -95,7 +95,7 @@ flowchart LR
 | Variable | Needed for | Without it |
 |---|---|---|
 | `KROGER_CLIENT_ID`, `KROGER_CLIENT_SECRET` | Requests (section 2) | The batch pipeline runs fine; requests can't |
-| `LLM_API_KEY` (+ optional `LLM_PROVIDER`, `LLM_MODEL`) | Only dishes the saved replies don't cover: new dishes at request time, or a changed prompt. Any provider works: Anthropic, Gemini or OpenAI | The saved replies are replayed |
+| `LLM_API_KEY` (+ optional `LLM_PROVIDER`, `LLM_MODEL`) | Only dishes the saved replies don't cover: new dishes at request time, or a changed prompt. An Anthropic (Claude) key | The saved replies are replayed |
 | `REDCIRCLE_API_KEY` | Optional Target fallback in requests | Kroger only |
 | `ALERT_SMTP_USER`, `ALERT_SMTP_PASSWORD`, `ALERT_EMAIL_TO` | Emailing alerts to your own inbox: a Gmail address, its app password, and where alerts go (set all three; see section 6). Left empty, sender and recipient are the project address in `config/pipeline.yaml` | Alerts are logged only |
 

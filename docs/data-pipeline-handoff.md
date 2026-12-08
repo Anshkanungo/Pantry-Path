@@ -153,7 +153,7 @@ Environment (repo-root `.env`; names in `.env.example`):
 | Variable | Needed for |
 |---|---|
 | `KROGER_CLIENT_ID`, `KROGER_CLIENT_SECRET` | Every request (stores + products) |
-| `LLM_API_KEY` (+ optional `LLM_PROVIDER`, `LLM_MODEL`) | Only for dishes not in the catalog. Any provider: Anthropic, Gemini or OpenAI. Without it, unknown dishes return an error instead |
+| `LLM_API_KEY` (+ optional `LLM_PROVIDER`, `LLM_MODEL`) | Only for dishes not in the catalog. An Anthropic (Claude) key. Without it, unknown dishes return an error instead |
 | `REDCIRCLE_API_KEY` | Optional Target fallback |
 | `PANTRYPATH_HOME` | Optional: where `data-pipeline/` lives, if not next to the code |
 

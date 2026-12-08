@@ -166,8 +166,36 @@ def write_json_atomic(path: Path, obj: Any) -> None:
 # ---------------------------------------------------------------- providers
 
 
+# Keywords Claude's structured outputs reject (platform.claude.com, "JSON Schema
+# limitations"); the callers check these themselves (plan step caps, A1's repeats)
+CLAUDE_DROPPED = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+                  "minLength", "maxLength", "maxItems", "uniqueItems"}
+
+
+def to_claude_schema(schema: Any) -> Any:
+    """Claude's structured outputs take a JSON Schema subset: every object closed
+    (additionalProperties: false), no numeric or length bounds, minItems only 0 or 1.
+    Schemas written for the local model (Ollama enforces maxItems) are trimmed to that."""
+    if isinstance(schema, list):
+        return [to_claude_schema(s) for s in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out: dict[str, Any] = {}
+    for key, value in schema.items():
+        if key in CLAUDE_DROPPED or (key == "minItems" and value not in (0, 1)):
+            continue
+        if key in ("properties", "$defs", "definitions"):   # names, not keywords
+            out[key] = {name: to_claude_schema(sub) for name, sub in value.items()}
+        else:
+            out[key] = to_claude_schema(value)
+    if out.get("type") == "object" or "properties" in out:
+        out["additionalProperties"] = False
+    return out
+
+
 class AnthropicClient:
-    """Claude through the official SDK, with JSON output constrained by the schema.
+    """Claude through the official SDK, with JSON output constrained by the schema
+    (trimmed to what Claude takes: to_claude_schema).
 
     No temperature: since API version 2026-10-21 Claude rejects sampling settings.
     Opus 5.5 always thinks; llm.effort sets how much (thinking is billed as output).
@@ -190,7 +218,8 @@ class AnthropicClient:
         )
 
     def complete_json(self, prompt: str, schema: dict, *, purpose: str) -> LLMReply:
-        output_config: dict[str, Any] = {"format": {"type": "json_schema", "schema": schema}}
+        output_config: dict[str, Any] = {"format": {"type": "json_schema",
+                                                    "schema": to_claude_schema(schema)}}
         if self.effort:
             output_config["effort"] = self.effort
         request = {
